@@ -161,10 +161,42 @@ function stageAvatar(person) {
 }
 
 // Grade da referência: até 3 jogadores em linha, até 6 em 3 colunas, até 10 em 5 colunas.
+// Fotos maiores (cabem na coluna de ~31% da largura): 3 por linha até 6, 4 por linha até 8, 5 por linha até 10.
 function memberGrid(count) {
-  if (count > 6) return { cols:'grid-cols-5', item:'w-[6.2cqw] [&_.avatar]:size-[5.2cqw]! [&_span]:text-[1.2cqw]' };
-  if (count > 3) return { cols:'grid-cols-3', item:'w-[9cqw] [&_.avatar]:size-[6.6cqw]! [&_span]:text-[1.4cqw]' };
-  return { cols:'grid-flow-col', item:'w-[9cqw] [&_.avatar]:size-[7.2cqw]! [&_span]:text-[1.5cqw]' };
+  if (count > 8) return { cols:'grid-cols-5', item:'w-[5.9cqw] [&_.avatar]:size-[5.5cqw]! [&_span]:text-[1.2cqw]' };
+  if (count > 6) return { cols:'grid-cols-4', item:'w-[7.3cqw] [&_.avatar]:size-[6.8cqw]! [&_span]:text-[1.3cqw]' };
+  if (count > 3) return { cols:'grid-cols-3', item:'w-[9.8cqw] [&_.avatar]:size-[8.6cqw]! [&_span]:text-[1.55cqw]' };
+  return { cols:'grid-flow-col', item:'w-[10.4cqw] [&_.avatar]:size-[9.6cqw]! [&_span]:text-[1.7cqw]' };
+}
+
+// Tamanho do texto das alternativas pelo texto mais longo da rodada (todas iguais, sem quebrar palavra).
+function optionFit(round) {
+  const longest = Math.max(...round.options.map(option => option.length));
+  return longest > 44 ? 'l' : longest > 26 ? 'm' : 's';
+}
+// Longas: as 4 alternativas empilhadas numa coluna (cada uma com a largura toda, numa linha só).
+const ledOptionText = {
+  s:'[&_.answer-grid]:gap-[1.3cqw]! [&_.option]:min-h-[6.4cqw]! [&_.option]:text-[2.9cqw]!',
+  m:'[&_.answer-grid]:gap-[1.3cqw]! [&_.option]:min-h-[6.4cqw]! [&_.option]:text-[2.4cqw]!',
+  l:'[&_.answer-grid]:grid-cols-1! [&_.answer-grid]:gap-[.8cqw]! [&_.option]:min-h-[4.6cqw]! [&_.option]:text-[2.3cqw]!',
+};
+const tabletOptionText = {
+  s:'[&_.option]:text-[clamp(1.3rem,3.6vw,2.3rem)]!',
+  m:'[&_.option]:text-[clamp(1.15rem,3vw,1.9rem)]!',
+  l:'[&_.answer-grid]:grid-cols-1! [&_.option]:text-[clamp(1.1rem,2.8vw,1.7rem)]!',
+};
+
+// Barra do tempo no topo da pergunta: "Tempo" à esquerda, o número no relógio à direita.
+// Fica longe do centro inferior do telão, onde o apresentador costuma ficar na frente.
+function timeBar(game, round, brand) {
+  const expired = game.phase !== 'open' && round.answered < round.total;
+  const label = game.phase === 'open' ? 'Tempo' : expired ? 'Esgotado' : 'Encerrado';
+  const ring = game.phase === 'open'
+    ? '<div class="timer-ring" data-start="' + round.start + '" data-deadline="' + round.deadline + '"><b></b></div>'
+    : '<div class="timer-ring closed"><b>0</b></div>';
+  return '<div class="time-bar grid w-full grid-cols-[1fr_auto_1fr] items-center gap-[1.5cqw]">'
+    + '<span class="timer-label justify-self-start font-display text-[3.4cqw] uppercase leading-none">' + label + '</span>'
+    + brand + '<div class="justify-self-end">' + ring + '</div></div>';
 }
 
 // Marcas do resultado: quem acertou ou venceu cresce; quem errou recua e perde a cor.
@@ -245,14 +277,11 @@ function teamStage(game, teams) {
         }).join('') + '</ul></div>';
     };
     const expired = game.phase !== 'open' && round.answered < round.total;
-    const clock = game.phase === 'open'
-      ? '<div class="timer-ring" data-start="' + round.start + '" data-deadline="' + round.deadline + '"><b></b><span>tempo</span></div>'
-      : '<div class="timer-ring closed"><b>0</b><span>' + (expired ? 'esgotado' : 'encerrado') + '</span></div>';
     return '<section class="' + shell + ' grid-cols-[20cqw_minmax(0,1fr)_20cqw]! px-[3cqw]! py-[2.4cqw]!">' + column(teams[0], 'a')
       + '<div class="stage-main relative grid w-full min-w-0 max-w-[64cqw] content-center justify-items-center gap-[1.6cqw] justify-self-center">'
-      + '<div class="flex items-center gap-[1.2cqw] font-display text-[3.4cqw] uppercase [&_img]:w-[5.5cqw]!">' + logo() + '<span>Quiz na Área</span></div>'
+      + timeBar(game, round, '<div class="flex items-center gap-[1.2cqw] font-display text-[3.4cqw] uppercase [&_img]:w-[5.5cqw]!">' + logo() + '<span>Quiz na Área</span></div>')
       + '<h1 class="text-[3.6cqw]! font-extrabold leading-tight tracking-tight">' + esc(round.prompt) + '</h1>'
-      + '<div class="w-full [&_.answer-grid]:gap-[1.3cqw]! [&_.option]:min-h-[6.4cqw]! [&_.option]:text-[2.9cqw]! [&_.option_b]:text-[2.4cqw]">' + options(round) + '</div>' + clock
+      + '<div class="w-full ' + ledOptionText[optionFit(round)] + ' [&_.option_b]:text-[2.4cqw]">' + options(round) + '</div>'
       + '</div>'
       + column(teams[1], 'b') + (expired ? timeUp('on-stage') : '') + '</section>';
   }
@@ -277,7 +306,6 @@ function teamStage(game, teams) {
   // Logo pousa no degrau do raio, acima da legenda; sombra só na apresentação.
   const brand = logo('stage-logo w-[15.5cqw]!' + (scene === 'intro' ? '' : ' filter-none!'));
   let caption = '';
-  if (scene === 'intro') caption = '<p class="text-[1.4cqw] text-haze">' + modes[game.mode] + '</p><p class="text-[2.2cqw] font-extrabold">' + esc(game.title) + '</p>';
   if (scene === 'result') {
     caption = '<p class="text-[1.4cqw] text-haze">Resposta correta</p><p class="correct-answer text-[3.2cqw] font-extrabold leading-tight text-hit">' + esc(round.options[round.correct]) + '</p>';
     const outcome = round.outcome;
@@ -298,8 +326,12 @@ function teamStage(game, teams) {
   return '<section class="' + shell + ' scene-' + scene + ' grid-cols-[minmax(0,1fr)_24cqw_minmax(0,1fr)]! px-[3cqw]! py-[3cqw]!">' + bolt
     + side(teams[0], 'a', 0)
     + '<div class="stage-center absolute inset-y-0 left-1/2 z-[1] grid w-[28cqw] -translate-x-1/2 grid-rows-[1fr_auto_1fr] justify-items-center">'
-    + '<div class="stage-core grid content-end justify-items-center pb-[1.2cqw]">' + brand + '</div>'
-    + '<div class="caption grid justify-items-center gap-[.3cqw] rounded-[1.2cqw] bg-stage/85 px-[1.8cqw] py-[1cqw] text-center [&_p]:m-0">' + caption + '</div><div></div></div>'
+    + (caption
+      ? '<div class="stage-core grid content-end justify-items-center pb-[1.2cqw]">' + brand + '</div>'
+        + '<div class="caption grid justify-items-center gap-[.3cqw] rounded-[1.2cqw] bg-stage/85 px-[1.8cqw] py-[1cqw] text-center [&_p]:m-0">' + caption + '</div><div></div>'
+      // Apresentação: só a logo, no centro (sem o card com o modo e o nome da partida).
+      : '<div></div><div class="stage-core grid justify-items-center">' + brand + '</div><div></div>')
+    + '</div>'
     + '<div aria-hidden="true"></div>'
     + side(teams[1], 'b', 1) + '<div class="flash" aria-hidden="true"></div></section>';
 }
@@ -321,10 +353,10 @@ function ledContent(game) {
   if (scene === 'draw') return duelStage(game) || '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Sorteando o duelo</p></div></section>';
   if (scene === 'standby') return '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Aguardando a próxima rodada</p></div></section>';
   if (scene === 'question') {
-    return '<section class="scene">' + head('Rodada ' + game.roundNumber) + '<div class="scene-content"><h1>' + esc(round.prompt) + '</h1>'
-      + options(round) + (game.phase === 'open'
-        ? '<div class="timer-ring justify-self-center" data-start="' + round.start + '" data-deadline="' + round.deadline + '"><b></b><span>tempo</span></div>'
-        : '<div class="timer-ring closed justify-self-center"><b>0</b><span>encerrado</span></div>') + '</div>'
+    // Sem equipes: mesma barra de tempo no topo (Tempo à esquerda, relógio à direita).
+    return '<section class="scene grid-rows-[auto_1fr]!">' + timeBar(game, round, head('Rodada ' + game.roundNumber))
+      + '<div class="scene-content"><h1>' + esc(round.prompt) + '</h1>'
+      + '<div class="w-full ' + ledOptionText[optionFit(round)] + '">' + options(round) + '</div></div>'
       + (game.phase !== 'open' && round.answered < round.total ? timeUp('on-stage') : '') + '</section>';
   }
   const outcome = round?.outcome;
@@ -430,7 +462,7 @@ function playerContent(game) {
   else if (phase === 'closed') feedback = timeUp('on-card');
   return '<section class="card stack player-question relative flex-1 content-center overflow-hidden"><span class="text-sm font-semibold text-team-a">Rodada ' + game.roundNumber + '</span>'
     + '<h1>' + esc(round.prompt) + '</h1>' + (phase === 'open' ? timer(round) : '')
-    + '<div class="[&_.option]:min-h-[clamp(60px,9dvh,100px)]! sm:[&_.option]:min-h-[clamp(88px,16dvh,190px)]! [&_.option]:text-[clamp(1.3rem,3.6vw,2.3rem)]! [&_.option_b]:text-[1.1em]">' + options(round, canAnswer) + '</div>'
+    + '<div class="[&_.option]:min-h-[clamp(60px,9dvh,100px)]! sm:[&_.option]:min-h-[clamp(88px,16dvh,190px)]! ' + tabletOptionText[optionFit(round)] + ' [&_.option_b]:text-[1.1em]">' + options(round, canAnswer) + '</div>'
     + '<div role="status" aria-live="polite">' + feedback + '</div></section>' + profile;
 }
 

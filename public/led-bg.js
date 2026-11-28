@@ -1,6 +1,6 @@
 // Fundo do telão (Three.js): partículas ciano à esquerda (Equipe A) e magenta à direita (Equipe B).
 // Arquivo separado: aparelhos fracos ou com economia de dados nem baixam este código.
-import { WebGLRenderer, Scene, OrthographicCamera, BufferGeometry, Float32BufferAttribute, Points, ShaderMaterial, AdditiveBlending } from 'three';
+import { WebGLRenderer, Scene, OrthographicCamera, BufferGeometry, Float32BufferAttribute, Points, ShaderMaterial, AdditiveBlending, PlaneGeometry, Mesh } from 'three';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -50,6 +50,38 @@ export function startBackground(canvas) {
         gl_FragColor = vec4(mix(color, vec3(1.0), vSurge * 0.35), (1.0 - d * 2.0) * (0.16 + vSeed * 0.3) * (1.0 + vSurge * 1.4));
       }`,
   });
+  // Flares de luz (azul em cima à esquerda, vermelho embaixo à direita): núcleo, faixa horizontal
+  // de lente e um anel fraco. Respiram devagar, fora de fase, e acendem junto com a descarga do raio.
+  const flares = new ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: AdditiveBlending,
+    uniforms: { time: { value: 0 }, surge: { value: 0 }, aspect: { value: 16 / 9 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      varying vec2 vUv; uniform float time; uniform float surge; uniform float aspect;
+      vec3 flare(vec2 p, vec2 center, vec3 color, float size, float streakWidth) {
+        vec2 d = p - center; d.x *= aspect;
+        float r = length(d);
+        float core = exp(-r * r / (size * size));
+        float streak = exp(-abs(d.y) * streakWidth) * exp(-abs(d.x) * 0.9);
+        float ring = exp(-pow((r - size * 2.4) * 16.0, 2.0)) * 0.18;
+        return color * (core * 1.1 + streak * 0.85 + ring);
+      }
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float t = time * 0.12;
+        vec2 blue = vec2(-0.86 + 0.05 * sin(t), 0.80 + 0.04 * cos(t * 1.3));
+        vec2 red = vec2(0.86 + 0.05 * cos(t * 0.9), -0.78 + 0.04 * sin(t * 1.1));
+        float breathe = 0.5 + 0.5 * sin(time * 0.7);
+        float width = 55.0 / (1.0 + surge * 1.5);
+        vec3 color = flare(p, blue, vec3(0.18, 0.52, 1.0), 0.26, width) * (0.7 + 0.3 * breathe)
+                   + flare(p, red, vec3(1.0, 0.16, 0.24), 0.26, width) * (1.0 - 0.3 * breathe);
+        color *= 0.85 + surge * 0.9;
+        gl_FragColor = vec4(color, max(color.r, max(color.g, color.b)));
+      }`,
+  });
+  const flareMesh = new Mesh(new PlaneGeometry(2, 2), flares);
+  flareMesh.renderOrder = -1;
+  scene.add(flareMesh);
   scene.add(new Points(geometry, material));
 
   const resize = () => {
@@ -57,6 +89,7 @@ export function startBackground(canvas) {
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     material.uniforms.scale.value = Math.min(1.4, width / 1000);
+    flares.uniforms.aspect.value = width / height;
   };
   new ResizeObserver(resize).observe(canvas);
   resize();
@@ -83,6 +116,8 @@ export function startBackground(canvas) {
     material.uniforms.surge.value = surgeLevel;
     material.uniforms.drift.value += surgeLevel * delta * 0.5;
     material.uniforms.time.value = (now - start) / 1000;
+    flares.uniforms.time.value = material.uniforms.time.value;
+    flares.uniforms.surge.value = surgeLevel;
     renderer.render(scene, camera);
     if (paused()) return;
     requestAnimationFrame(frame);
