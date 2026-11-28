@@ -102,7 +102,7 @@ function connectionStatus(online) {
 
 function home() {
   app.innerHTML = topbar('<a href="/led" class="button small">Painel de LED</a><a href="/admin" class="button small">Administração</a>')
-    + '<main class="wrap"><section class="hero"><div class="hero-copy"><span class="eyebrow">Game quiz ao vivo</span><h1>Quiz na Área</h1><p class="muted">Entre na partida e acompanhe as perguntas no seu dispositivo.</p>'
+    + '<main class="wrap"><section class="hero"><div class="hero-copy"><h1>Quiz na Área</h1><p class="muted">Entre na partida e acompanhe as perguntas no seu dispositivo.</p>'
     + '<a class="button primary" href="/jogador">Entrar como jogador</a></div><div class="hero-art">' + logo() + '</div></section></main>';
 }
 
@@ -388,14 +388,14 @@ function renderLed() {
 function playerContent(game) {
   if (!game) return '<section class="card wait">' + logo() + '<h1>Aguardando partida</h1><p class="muted">Assim que o administrador selecionar uma partida, ela aparecerá aqui.</p></section>';
   const { me, round, phase } = game;
-  if (phase === 'final') return '<section class="card stack"><div class="eyebrow">Resultado final</div><h1>' + esc(game.title) + '</h1>'
+  if (phase === 'final') return '<section class="card stack"><span class="pill">Resultado final</span><h1>' + esc(game.title) + '</h1>'
     + (me ? '<p>Você fez <strong>' + me.score + ' pontos</strong>.</p>' : '') + scoreList(game.ranking) + '</section>';
   if (!me && game.mode === 'easy') {
     return '<form class="card stack auth" id="join">' + logo() + '<span class="pill mx-auto">' + modes.easy + '</span><h1 class="center">' + esc(game.title)
       + '</h1><label>Seu nome<input name="name" required maxlength="80" autocomplete="name"></label><button class="primary">Entrar na partida</button></form>';
   }
   if (!me) {
-    return '<section class="card stack"><span class="eyebrow">' + modes[game.mode] + '</span><h1>' + esc(game.title)
+    return '<section class="card stack"><span class="pill">' + modes[game.mode] + '</span><h1>' + esc(game.title)
       + '</h1><p>Selecione seu perfil para entrar.</p><div class="profile-grid">' + game.roster.map(person => '<button class="player-card" data-profile="' + person.id + '"'
         + (person.claimed ? ' disabled' : '') + '>' + avatar(person) + '<strong>' + esc(person.name) + '</strong><span class="muted">'
         + esc(person.claimed ? 'Em uso' : teamName(game,person.team)) + '</span></button>').join('') + '</div>'
