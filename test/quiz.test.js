@@ -148,7 +148,9 @@ test('Duelo reutiliza equipes, restringe perguntas, revela vencedor e percorre c
   await op(id,'reveal');
   const result = await screen(id,'led');
   assert.equal(result.round.outcome.player,b.view.me.id);
-  assert.deepEqual(result.ranking.map(team=>team.score),[10,10]);
+  // X1: os dois acertaram, mas só o mais rápido (b) pontua.
+  assert.deepEqual(result.ranking.map(team=>team.score),[10,0]);
+  assert.equal(result.ranking[0].id, result.roster.find(person => person.id === b.view.me.id).team);
   await op(id,'next');
   const next = await op(id,'draw',{ teamA,teamB });
   assert.ok(next.drawn.every(player=>!drawn.drawn.includes(player)));
@@ -325,4 +327,30 @@ test('Tempo por pergunta ajustável em todos os modos e entre perguntas', () => 
   run('next');
   run('release',{},5000);
   assert.equal(game.round.deadline,5000 + 40000);
+});
+
+test('X1 pontua só quem acertou mais rápido; empate pontua os dois; ninguém certo, ninguém pontua', () => {
+  const bank = [{ ...q,id:'a' },{ ...q,id:'b' },{ ...q,id:'c' }];
+  const game = newGame({ mode:'duel' },0);
+  const run = (action, now, input = {}) => control(game,{ action,...input },bank,now,()=>0);
+  run('addTeam',0,{ name:'A' });
+  run('addTeam',0,{ name:'B' });
+  const [teamA,teamB] = game.teams.map(team=>team.id);
+  run('addPlayer',0,{ name:'Ana',team:teamA });
+  run('addPlayer',0,{ name:'Bia',team:teamB });
+  const [ana,bia] = game.players;
+  const play = (start, answers) => {
+    run('draw',start,{ teamA,teamB });
+    run('release',start + 100);
+    for (const [person, choice, at] of answers) answer(game,person.token,{ round:game.round.id,choice },start + 100 + at);
+    run('reveal',start + 30000);
+    run('next',start + 30001);
+  };
+  run('start',0);
+  play(0, [[ana,1,1200],[bia,1,3400]]);
+  assert.deepEqual([ana.score,bia.score],[10,0], 'os dois acertaram: só Ana, a mais rápida');
+  play(100000, [[ana,0,800],[bia,1,5000]]);
+  assert.deepEqual([ana.score,bia.score],[10,10], 'só Bia acertou: Bia vence e pontua');
+  play(200000, [[ana,1,2210],[bia,1,2240]]);
+  assert.deepEqual([ana.score,bia.score],[20,20], 'mesmo décimo: empate, os dois pontuam');
 });

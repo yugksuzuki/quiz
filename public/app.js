@@ -415,7 +415,15 @@ function playerContent(game) {
   let feedback = '';
   if (round.correct !== null) {
     if (!round.myAnswer) feedback = '<p class="feedback wrong">' + icon('clock') + 'Tempo esgotado</p>';
-    else if (round.myAnswer.choice === round.correct) feedback = '<p class="feedback correct">' + icon('check') + 'Você acertou, +10 pontos</p>';
+    else if (round.myAnswer.choice === round.correct) {
+      // X1: só o acerto mais rápido pontua (empate no mesmo décimo pontua os dois).
+      const outcome = round.outcome;
+      const slower = game.mode === 'duel' && outcome?.type === 'winner' && outcome.player !== me.id;
+      feedback = slower
+        ? '<p class="feedback">' + icon('check') + 'Você acertou, mas o adversário foi mais rápido. Sem pontos nesta rodada.</p>'
+        : '<p class="feedback correct">' + icon('check') + (game.mode === 'duel' && outcome?.type === 'tie' ? 'Empate! Vocês dois acertaram no mesmo tempo, +10 pontos'
+          : game.mode === 'duel' ? 'Você foi o mais rápido, +10 pontos' : 'Você acertou, +10 pontos') + '</p>';
+    }
     else feedback = '<p class="feedback wrong">' + icon('cross') + 'Resposta incorreta</p>';
     feedback += '<p class="muted">Aguardando a próxima pergunta.</p>';
   } else if (round.myAnswer) feedback = '<p class="feedback">' + icon('check') + 'Resposta registrada</p>';

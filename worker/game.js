@@ -248,15 +248,18 @@ export function control(game, body, bank, now, randomInt) {
       const { round } = game;
       const correct = Object.entries(round.answers)
         .filter(([, answer]) => answer.choice === round.question.correct);
-      const ids = new Set(correct.map(([id]) => id));
-      for (const person of game.players) if (ids.has(person.id)) person.score += 10;
+      let scorers = correct.map(([id]) => id);
       if (game.mode === 'duel') {
         correct.sort((a, b) => a[1].elapsed - b[1].elapsed);
         const tie = correct.length === 2 && correct[0][1].elapsed === correct[1][1].elapsed;
         round.outcome = correct.length === 0 ? { type: 'none' }
           : tie ? { type: 'tie', elapsed: correct[0][1].elapsed }
           : { type: 'winner', player: correct[0][0], elapsed: correct[0][1].elapsed };
+        // X1: só pontua quem acertou mais rápido. Empate no mesmo décimo: os dois pontuam.
+        scorers = round.outcome.type === 'winner' ? [round.outcome.player] : round.outcome.type === 'tie' ? scorers : [];
       }
+      const ids = new Set(scorers);
+      for (const person of game.players) if (ids.has(person.id)) person.score += 10;
       game.phase = 'revealed';
       game.neutral = false;
       return;

@@ -15,9 +15,9 @@ Game quiz ao vivo com três telas sincronizadas e quatro modos de jogo. A admini
 - **Live** usa o banco de perguntas e aceita até 20 jogadores cadastrados, com no máximo 10 por equipe.
 - **Customizado** usa perguntas, duração e quantidade configuradas pelo administrador.
 - **Cada um por si** usa o banco de perguntas e recebe jogadores por QR Code e nome.
-- **X1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Vence quem acertar em menos tempo.
+- **X1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Só quem acerta mais rápido pontua (10 pontos); empate no mesmo décimo de segundo pontua os dois.
 
-Cada acerto vale 10 pontos. O placar pode ser individual ou por equipes, conforme o modo.
+Cada acerto vale 10 pontos (no X1, só o acerto mais rápido de cada duelo). O placar pode ser individual ou por equipes, conforme o modo.
 
 ## Rodar e testar
 
