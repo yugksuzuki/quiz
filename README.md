@@ -64,3 +64,14 @@ O deck **PERGUNTAS BÍBLICAS** (1061 perguntas) vem com o jogo e é carregado no
 ```sh
 node scripts/import-deck.mjs perguntas.md worker/decks/nome-do-deck.json "NOME DO DECK"
 ```
+
+## Teste de carga
+
+Simula jogadores entrando ao mesmo tempo, consultando o servidor a cada segundo e respondendo em várias rodadas, usando o mesmo servidor da Vercel com um banco local e um atraso artificial por consulta (como o Turso na nuvem). Ao final confere se o placar bate com os acertos.
+
+```sh
+npm run load-test -- 100 40 5
+WINDOW=1000 node scripts/load-test.mjs 100 100 3
+```
+
+Argumentos: jogadores, atraso em ms por consulta ao banco e número de rodadas. `WINDOW` é a janela em ms em que todos respondem (1000 = todos no mesmo segundo).

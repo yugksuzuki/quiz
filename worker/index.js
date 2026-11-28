@@ -101,16 +101,77 @@ async function requireGame(db, id) {
 }
 
 async function updateGame(db, id, change) {
-  // Compare-and-swap prevents parallel requests from replacing each other's answers or awarding points twice.
-  for (let attempt = 0; attempt < 22; attempt++) {
+  // Comandos do administrador: lê, altera e grava só se ninguém gravou no meio (revisão).
+  // Se houve gravação no meio (ex.: respostas chegando), tenta de novo com espera crescente.
+  for (let attempt = 0; attempt < 40; attempt++) {
     const { game, revision } = await requireGame(db, id);
     const result = change(game);
     const saved = await db.prepare('UPDATE games SET state = ?, revision = revision + 1 WHERE id = ? AND revision = ?')
       .bind(JSON.stringify(game), id, revision).run();
     if (saved.meta.changes === 1) return { game, result };
-    await new Promise(resolve => setTimeout(resolve, randomInt(12) + attempt * 2));
+    await new Promise(resolve => setTimeout(resolve, randomInt(25) + Math.min(250, attempt * 12)));
   }
-  throw new RuleError('A partida está recebendo muitas respostas. Tente novamente.', 503);
+  throw new RuleError('A partida está muito movimentada agora. Tente o comando de novo.', 503);
+}
+
+// Caminho JSON para a resposta de um jogador (ids têm hífen, então a chave vai entre aspas).
+const answerPath = playerId => '$.round.answers."' + playerId + '"';
+
+// Resposta: confere as regras numa cópia (mesmas regras do jogo) e grava só a resposta deste jogador,
+// desde que a rodada seja a mesma, ainda esteja aberta, o prazo não tenha acabado e ele ainda não tenha respondido.
+async function answerAtomic(db, id, token, input, now) {
+  const { game } = await requireGame(db, id);
+  const draft = structuredClone(game);
+  answer(draft, token, input, now);
+  const person = draft.players.find(item => item.token === token);
+  const record = draft.round.answers[person.id];
+  if (!game.round?.answers?.[person.id]) {
+    const path = answerPath(person.id);
+    const saved = await db.prepare(
+      'UPDATE games SET state = json_set(state, ?, json(?)), revision = revision + 1 WHERE id = ? '
+      + "AND json_extract(state, '$.phase') = 'open' AND json_extract(state, '$.round.id') = ? "
+      + "AND json_extract(state, ?) IS NULL AND json_extract(state, '$.round.deadline') > ?",
+    ).bind(path, JSON.stringify(record), id, draft.round.id, path, now).run();
+    if (saved.meta.changes !== 1) {
+      // Não gravou: outro envio do mesmo jogador chegou antes (aceito se for a mesma alternativa) ou o prazo acabou.
+      const { game: latest } = await requireGame(db, id);
+      const stored = latest.round?.id === draft.round.id ? latest.round.answers[person.id] : null;
+      requireRule(stored, 'O tempo para responder acabou.');
+      requireRule(stored.choice === record.choice, 'Você já respondeu.');
+      return snapshot(latest, 'player', token, Date.now());
+    }
+  }
+  return snapshot(draft, 'player', token, Date.now());
+}
+
+// Entrada pelo QR Code (Cada um por si): acrescenta o jogador ao fim da lista num único comando.
+async function joinAtomic(db, id, input) {
+  const { game } = await requireGame(db, id);
+  const draft = structuredClone(game);
+  const token = joinEasy(draft, input);
+  const entrant = draft.players.at(-1);
+  const saved = await db.prepare(
+    "UPDATE games SET state = json_insert(state, '$.players[#]', json(?)), revision = revision + 1 WHERE id = ? "
+    + "AND json_extract(state, '$.mode') = 'easy' AND json_extract(state, '$.phase') != 'final' "
+    + "AND json_array_length(state, '$.players') < 200",
+  ).bind(JSON.stringify(entrant), id).run();
+  requireRule(saved.meta.changes === 1, 'A entrada está indisponível nesta partida.');
+  return { token, view: snapshot(draft, 'player', token, Date.now()) };
+}
+
+// Escolha do perfil (Live, X1, Customizado): marca o perfil como em uso só se ainda estiver livre.
+async function claimAtomic(db, id, input) {
+  const { game } = await requireGame(db, id);
+  const draft = structuredClone(game);
+  const token = claimPlayer(draft, input.player);
+  const index = draft.players.findIndex(person => person.id === input.player);
+  const base = '$.players[' + index + ']';
+  const saved = await db.prepare(
+    "UPDATE games SET state = json_set(state, ?, json('true')), revision = revision + 1 WHERE id = ? "
+    + 'AND json_extract(state, ?) = ? AND json_extract(state, ?) = 0',
+  ).bind(base + '.claimed', id, base + '.id', input.player, base + '.claimed').run();
+  requireRule(saved.meta.changes === 1, 'Este perfil já está em uso. Fale com o administrador se precisar recuperar o acesso.');
+  return { token, view: snapshot(draft, 'player', token, Date.now()) };
 }
 
 function randomInt(length) {
@@ -296,15 +357,12 @@ async function api(request, env, parts) {
     }
     if (method === 'POST') {
       const input = await body(request, 4096);
-      if (action === 'join' || action === 'claim') {
-        const { game, result } = await updateGame(db, id, currentGame =>
-          action === 'join' ? joinEasy(currentGame, input) : claimPlayer(currentGame, input.player));
-        return json({ token: result, view: snapshot(game, 'player', result, Date.now()) });
-      }
-      if (action === 'answer') {
-        const { game } = await updateGame(db, id, currentGame => answer(currentGame, token, input, now));
-        return json(snapshot(game, 'player', token, Date.now()));
-      }
+      // Entrada, escolha de perfil e resposta são as ações de muitos jogadores ao mesmo tempo.
+      // Cada uma vira um único comando atômico que só acrescenta o dado daquele jogador, com as
+      // regras conferidas dentro do próprio comando: não disputam a linha da partida nem repetem.
+      if (action === 'join') return json(await joinAtomic(db, id, input));
+      if (action === 'claim') return json(await claimAtomic(db, id, input));
+      if (action === 'answer') return json(await answerAtomic(db, id, token, input, now));
     }
   }
   throw new RuleError('Endereço não encontrado.', 404);
