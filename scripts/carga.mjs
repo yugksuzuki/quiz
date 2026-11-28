@@ -1,6 +1,6 @@
 // Teste de carga do Quiz na Área: o mesmo servidor da Vercel (worker/index.js) com banco libSQL local
 // e atraso artificial por consulta, simulando o Turso na nuvem.
-// Uso: npm run build:vercel && node scripts/load-test.mjs [jogadores=100] [atraso ms por consulta=40] [rodadas=5]
+// Uso: npm run build:vercel && node scripts/carga.mjs [jogadores=100] [atraso ms por consulta=40] [rodadas=5]
 // Variável WINDOW: janela em ms em que os jogadores respondem (padrão 7000; use 1000 para todos ao mesmo tempo).
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { rmSync } from 'node:fs';
@@ -17,7 +17,7 @@ const worker = (await import(new URL('worker/index.js', rootUrl))).default;
 const { d1 } = await import(new URL('vercel/d1.js', rootUrl));
 const { SCHEMA } = await import(new URL('vercel/schema.generated.js', rootUrl));
 
-const file = new URL('../dist/load-test.db', import.meta.url);
+const file = new URL('../dist/carga.db', import.meta.url);
 rmSync(file, { force: true });
 const client = createClient({ url: 'file:' + file.pathname.replace(/^\/([A-Z]:)/, '$1') });
 await client.execute('PRAGMA journal_mode = WAL');

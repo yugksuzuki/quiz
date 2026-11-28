@@ -71,7 +71,7 @@ Simula jogadores entrando ao mesmo tempo, consultando o servidor a cada segundo 
 
 ```sh
 npm run load-test -- 100 40 5
-WINDOW=1000 node scripts/load-test.mjs 100 100 3
+WINDOW=1000 node scripts/carga.mjs 100 100 3
 ```
 
 Argumentos: jogadores, atraso em ms por consulta ao banco e número de rodadas. `WINDOW` é a janela em ms em que todos respondem (1000 = todos no mesmo segundo).
