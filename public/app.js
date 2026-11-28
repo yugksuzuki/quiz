@@ -137,14 +137,17 @@ function teamStage(game, teams) {
       const people = members(team);
       const done = people.filter(person => status.get(person.id)?.answered).length;
       const mirror = side === 'b' ? ' [direction:rtl]' : '';
-      return '<div class="side grid min-w-0 content-start justify-items-center gap-[1.4cqw]"><div class="flex items-center gap-[1.2cqw]' + mirror + '">' + title(team, side, 'text-[3cqw]')
+      return '<div class="side side-' + side + ' grid min-w-0 content-start justify-items-center gap-[1.4cqw]"><div class="flex items-center gap-[1.2cqw]' + mirror + '">' + title(team, side, 'text-[3cqw]')
         + '<div class="answer-count [direction:ltr] flex items-baseline rounded-full border-[.22cqw] px-[1.3cqw] py-[.3cqw] font-display ' + tone[side].pill + '" aria-label="' + done + ' de ' + people.length + ' responderam">'
         + '<b class="text-[3cqw] font-normal">' + done + '</b><span class="text-[1.6cqw]">/' + people.length + '</span></div></div>'
-        + '<ul class="m-0 grid w-full list-none content-start p-0 ' + (people.length > 6 ? 'gap-[.45cqw] [&_.avatar]:size-[3.3cqw]!' : 'gap-[.7cqw] [&_.avatar]:size-[3.8cqw]!') + mirror + '">' + people.map(person => {
+        // Cards no mesmo padrão nos dois lados: foto, nome, ícone de status (sem espelhar).
+        + '<ul class="m-0 grid w-full list-none content-start p-0 ' + (people.length > 6 ? 'gap-[.4cqw] [&_.avatar]:size-[3.2cqw]! [&_.badge]:size-[2.7cqw]' : 'gap-[.7cqw] [&_.avatar]:size-[3.8cqw]! [&_.badge]:size-[3.3cqw]') + '">' + people.map(person => {
           const answered = status.get(person.id)?.answered;
-          return '<li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[.9cqw] [&_.avatar]:text-[1.3cqw]!">' + avatar(person)
-            + '<span class="truncate text-start text-[1.45cqw] font-semibold [direction:ltr]">' + esc(person.name) + '</span>'
-            + '<i class="grid w-[2.4cqw] place-items-center not-italic [&_svg]:size-[2.1cqw] ' + (answered ? 'text-hit' : 'animate-pulse text-haze') + '">'
+          return '<li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[.9cqw] rounded-[1cqw] border-[.12cqw] px-[.6cqw] py-[.3cqw] [&_.avatar]:text-[1.3cqw]! '
+            + (answered ? 'border-hit/45 bg-hit/10' : 'border-white/10 bg-white/[.04]') + '">' + stageAvatar(person)
+            + '<span class="truncate text-start text-[1.5cqw] font-semibold">' + esc(person.name) + '</span>'
+            + '<i class="badge grid place-items-center rounded-full not-italic [&_svg]:size-[62%] '
+            + (answered ? 'bg-hit text-[#062c20]' : 'animate-pulse border-[.16cqw] border-haze/60 text-haze') + '">'
             + icon(answered ? 'check' : 'wait', answered ? 'Respondeu' : 'Aguardando') + '</i></li>';
         }).join('') + '</ul></div>';
     };
