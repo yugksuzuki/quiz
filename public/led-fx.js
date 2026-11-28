@@ -86,14 +86,77 @@ export function startBackground(canvas) {
   requestAnimationFrame(frame);
 }
 
+// Saída da cena anterior: aproxima, desfoca e some, enquanto uma faixa de luz nas cores das
+// equipes varre a tela no ângulo do raio e as partículas descarregam.
+export function leaveScene(node) {
+  if (reduced.matches || !node.parentElement) {
+    node.remove();
+    return;
+  }
+  const arena = node.parentElement;
+  const wipe = document.createElement('div');
+  wipe.className = 'wipe';
+  wipe.setAttribute('aria-hidden', 'true');
+  arena.append(wipe);
+  strike();
+  gsap.timeline({ onComplete: () => { node.remove(); wipe.remove(); } })
+    .to(node, { scale: 1.06, opacity: 0, filter: 'blur(10px)', duration: 0.45, ease: 'power2.in' }, 0)
+    .fromTo(wipe, { xPercent: -140 }, { xPercent: 140, duration: 0.75, ease: 'power2.inOut' }, 0);
+}
+
+// Placar: ganho cresce, sobe e acende em verde com "+N" subindo; perda encolhe, desce e
+// fica vermelha com "−N" caindo. A contagem acompanha o movimento.
+function scoreChange(timeline, node, from, at) {
+  const target = Number(node.dataset.score);
+  const delta = target - from;
+  if (!delta) return;
+  const up = delta > 0;
+  node.textContent = String(from);
+  const counter = { value: from };
+  timeline.to(counter, { value: target, duration: 0.9, ease: 'power2.out', onUpdate: () => { node.textContent = String(Math.round(counter.value)); } }, at);
+  timeline.to(node, { scale: up ? 1.45 : 0.72, yPercent: up ? -18 : 18, color: up ? '#4aedaa' : '#ff8095', duration: 0.35, ease: 'power3.out' }, at);
+  timeline.to(node, { scale: 1, yPercent: 0, color: '#f4f7ff', duration: 0.7, ease: 'expo.out', clearProps: 'color,scale,transform' }, at + 0.95);
+  const badge = document.createElement('span');
+  badge.className = 'score-delta ' + (up ? 'is-up' : 'is-down');
+  badge.textContent = (up ? '+' : '−') + Math.abs(delta);
+  node.parentElement.append(badge);
+  timeline.fromTo(badge, { yPercent: 0, opacity: 0, scale: 0.6 }, { yPercent: up ? -160 : 160, opacity: 1, scale: 1, duration: 0.6, ease: 'expo.out' }, at + 0.05);
+  timeline.to(badge, { opacity: 0, yPercent: up ? -240 : 240, duration: 0.5, ease: 'power2.in', onComplete: () => badge.remove() }, at + 1.1);
+}
+
+// Duelo 1x1: as duas roletas giram com desfoque de movimento, desaceleram e param no sorteado
+// (A primeiro, B meio segundo depois); cada parada dá um clarão, e o "VS" bate no centro.
+function spinReels(root, timeline) {
+  const reels = [...root.querySelectorAll('.reel[data-fresh="1"]')];
+  if (!reels.length) return 0;
+  const flash = root.querySelector('.flash');
+  let end = 0;
+  reels.forEach((reel, index) => {
+    const track = reel.querySelector('.reel-track');
+    const items = track.children.length;
+    if (items < 2) return;
+    const stop = 2.8 + index * 0.55;
+    timeline.from(reel, { y: 40, opacity: 0, duration: 0.5 }, index * 0.1);
+    timeline.fromTo(track, { yPercent: -(items - 1) / items * 100, filter: 'blur(6px)' },
+      { yPercent: 0, filter: 'blur(0px)', duration: stop, ease: 'power4.out' }, 0.2);
+    timeline.fromTo(reel.querySelector('.reel-window'), { scale: 1 }, { scale: 1.1, duration: 0.12, ease: 'power2.out', yoyo: true, repeat: 1 }, 0.2 + stop - 0.05);
+    timeline.fromTo(flash, { opacity: 0 }, { opacity: 0.35, duration: 0.05, ease: 'none' }, 0.2 + stop);
+    timeline.to(flash, { opacity: 0, duration: 0.5 }, 0.25 + stop);
+    timeline.call(strike, [], 0.2 + stop);
+    end = Math.max(end, 0.2 + stop);
+  });
+  timeline.from(root.querySelector('.versus'), { scale: 3, opacity: 0, duration: 0.6, ease: 'expo.out' }, end + 0.1);
+  return end + 0.7;
+}
+
 // Uma entrada orquestrada por troca de cena. Nas cenas com o raio, o momento é a queda:
 // o raio desce de cima a baixo, o telão pisca, a logo pousa no degrau e as partículas descarregam.
 export function enterScene(root, scene, previousScores) {
   if (reduced.matches || !root) return;
   const pick = selector => [...root.querySelectorAll(selector)];
   const timeline = gsap.timeline({ defaults: { ease: 'expo.out' } });
-  // Garantia para o telão: nenhuma entrada passa de 3 s, mesmo em computador lento.
-  setTimeout(() => timeline.progress(1), 3000);
+  // Garantia para o telão: nenhuma entrada passa do limite, mesmo em computador lento.
+  setTimeout(() => timeline.progress(1), scene === 'draw' ? 5500 : 3200);
 
   let start = 0;
   const boltWrap = root.querySelector('.bolt-wrap');
@@ -108,6 +171,7 @@ export function enterScene(root, scene, previousScores) {
     start = 0.55;
   }
 
+  if (scene === 'draw') spinReels(root, timeline);
   if (scene === 'intro') {
     pick('.side').forEach((side, index) => {
       timeline.from(side.querySelector('.team-box'), { y: -28, opacity: 0, duration: 0.7 }, start);
@@ -115,20 +179,14 @@ export function enterScene(root, scene, previousScores) {
     });
   }
   if (scene === 'question') {
-    timeline.from(root.querySelector('.stage-main h1'), { y: 24, opacity: 0, duration: 0.6 }, 0);
-    timeline.from(pick('.stage-main .option'), { y: 20, opacity: 0, duration: 0.45, stagger: 0.08 }, 0.25);
-    timeline.from(root.querySelector('.timer-ring'), { scale: 0.6, opacity: 0, duration: 0.6 }, 0.55);
-    timeline.from(pick('.side li'), { opacity: 0, duration: 0.4, stagger: 0.03 }, 0.2);
+    timeline.from(root.querySelector('.stage-main h1'), { y: 24, opacity: 0, duration: 0.6 }, 0.15);
+    timeline.from(pick('.stage-main .option'), { y: 20, opacity: 0, duration: 0.45, stagger: 0.08 }, 0.35);
+    timeline.from(root.querySelector('.timer-ring'), { scale: 0.6, opacity: 0, duration: 0.6 }, 0.65);
+    timeline.from(pick('.side li'), { opacity: 0, x: (index, node) => (node.closest('.side') === root.querySelector('.side') ? -24 : 24), duration: 0.4, stagger: 0.025 }, 0.25);
   }
   if (scene === 'result' || scene === 'final') {
     timeline.from(pick('.team-box'), { y: -28, opacity: 0, duration: 0.6, stagger: 0.1 }, start);
-    pick('.score').forEach(node => {
-      const target = Number(node.dataset.score);
-      const counter = { value: previousScores.get(node.closest('.side')?.dataset.team) ?? 0 };
-      if (counter.value === target) return;
-      node.textContent = String(counter.value);
-      timeline.to(counter, { value: target, duration: 1, ease: 'power2.out', onUpdate: () => { node.textContent = String(Math.round(counter.value)); } }, start + 0.3);
-    });
+    pick('.score').forEach(node => scoreChange(timeline, node, previousScores.get(node.closest('.side')?.dataset.team) ?? 0, start + 0.45));
     timeline.from(pick('.member'), { scale: 0.7, opacity: 0, duration: 0.5, stagger: 0.035 }, start + 0.1);
     // Quem acertou ou venceu recebe um segundo impulso depois da entrada.
     timeline.from(pick('.member.is-hit .avatar'), { scale: 0.75, duration: 0.6, stagger: 0.03 }, start + 0.7);
@@ -136,9 +194,9 @@ export function enterScene(root, scene, previousScores) {
   if (scene === 'final') {
     // Os dois lados entram coloridos; depois da contagem, a equipe perdedora apaga.
     const loser = root.querySelector('.side.is-loser');
-    if (loser) timeline.fromTo(loser, { opacity: 1, filter: 'grayscale(0)' }, { opacity: 0.32, filter: 'grayscale(1)', duration: 0.8, ease: 'power2.inOut' }, start + 1.3);
+    if (loser) timeline.fromTo(loser, { opacity: 1, filter: 'grayscale(0)' }, { opacity: 0.32, filter: 'grayscale(1)', duration: 0.8, ease: 'power2.inOut' }, start + 1.4);
     const champion = root.querySelector('.side.is-champion');
-    if (champion) timeline.from(champion, { backgroundColor: 'rgba(0,0,0,0)', duration: 0.7 }, start + 1.3);
-    timeline.from(root.querySelector('.final-call'), { scale: 1.5, opacity: 0, duration: 0.7 }, start + 1.4);
+    if (champion) timeline.from(champion, { backgroundColor: 'rgba(0,0,0,0)', duration: 0.7 }, start + 1.4);
+    timeline.from(root.querySelector('.final-call'), { scale: 1.5, opacity: 0, duration: 0.7 }, start + 1.5);
   }
 }

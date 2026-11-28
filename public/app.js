@@ -14,7 +14,6 @@ let ledAuthChecked = false;
 let mutation = 0;
 let failure = '';
 let checkedAt = 0;
-let lastDraw;
 let page = 0;
 
 function home() {
@@ -28,14 +27,7 @@ function setupLed() {
   document.body.classList.add('led-page');
   loadFx().then(fx => fx?.startBackground(document.querySelector('.fx-canvas')));
   app.innerHTML = topbar('<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
-    + '<main class="led-wrap"><div class="arena" id="arena" aria-label="Transmissão do quiz"><canvas class="fx-canvas" aria-hidden="true"></canvas><div id="stage"></div></div></main>';
-}
-
-function duelOnAir(game, animate) {
-  const pair = game.drawn.map(id => game.roster.find(person => person.id === id)).filter(Boolean);
-  if (pair.length !== 2) return '';
-  return '<div class="duel-grid' + (animate ? ' animate' : '') + '">' + pair.map(person => '<div class="duel-person">' + avatar(person) + '<strong>'
-    + esc(person.name) + '</strong><span>' + esc(teamName(game, person.team)) + '</span></div>').join('<b>VS</b>') + '</div>';
+    + '<main class="led-wrap"><div class="arena" id="arena" aria-label="Transmissão do quiz"><canvas class="fx-canvas" aria-hidden="true"></canvas><div id="stage" class="stage-frame"></div></div></main>';
 }
 
 // Equipes em cena: as duas equipes com jogadores ou, no Duelo 1x1, as equipes dos sorteados.
@@ -48,7 +40,7 @@ function stageTeams(game) {
 
 // Raio ⚡ da referência: lâmina superior, degrau (onde a logo pousa) e lâmina inferior,
 // com o degradê das equipes (ciano → violeta → magenta), camada de brilho e núcleo claro.
-const BOLT_SHAPE = '168,0 194,0 84,262 186,262 96,900 146,302 34,302';
+const BOLT_SHAPE = '170,0 192,0 104,150 186,150 96,900 140,190 34,190';
 const bolt = '<div class="bolt-wrap" aria-hidden="true"><svg class="bolt" viewBox="0 0 240 900" preserveAspectRatio="none">'
   + '<defs><linearGradient id="bolt-fill" x1="0" y1="0" x2="0" y2="1">'
   + '<stop offset="0" stop-color="#7fe9ff"/><stop offset=".34" stop-color="#8b7bff"/><stop offset=".62" stop-color="#b45cf5"/><stop offset="1" stop-color="#fb58d3"/></linearGradient>'
@@ -56,7 +48,7 @@ const bolt = '<div class="bolt-wrap" aria-hidden="true"><svg class="bolt" viewBo
   // fill no próprio SVG: url(#id) dentro do CSS externo aponta para o arquivo .css, não para a página.
   + '<polygon class="bolt-glow" points="' + BOLT_SHAPE + '" fill="url(#bolt-fill)" filter="url(#bolt-blur)"/>'
   + '<polygon class="bolt-body" points="' + BOLT_SHAPE + '" fill="url(#bolt-fill)"/>'
-  + '<polyline class="bolt-core" points="181,0 62,282 166,282 96,900"/></svg></div>';
+  + '<polyline class="bolt-core" points="181,0 72,170 163,170 96,900"/></svg></div>';
 
 function teamScore(game, team) {
   return game.roster.filter(person => person.team === team.id).reduce((sum, person) => sum + person.score, 0);
@@ -95,6 +87,41 @@ function stageMember(person, mark, item) {
     + stageAvatar(person) + '<span class="max-w-full truncate font-bold">' + esc(person.name) + '</span>' + (state ? state.label : '') + '</li>';
 }
 
+// Duelo 1x1: cada equipe ganha uma roleta que gira pelos seus jogadores e para no sorteado.
+// O sorteio é do servidor; aqui só se encena a revelação. O sorteado é o 1º item da trilha,
+// então sem animação (recarregar a página, reduzir movimento) a roleta já mostra o resultado.
+function shuffled(list) {
+  const copy = [...list];
+  for (let index = copy.length - 1; index > 0; index--) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[other]] = [copy[other], copy[index]];
+  }
+  return copy;
+}
+
+function duelStage(game) {
+  const pair = game.drawn.map(id => game.roster.find(person => person.id === id)).filter(Boolean);
+  if (pair.length !== 2) return '';
+  const fresh = game.serverTime - game.drawAt < 8000;
+  const reel = (person, key) => {
+    const mates = game.roster.filter(other => other.team === person.team && other.id !== person.id);
+    // Voltas da roleta: vários giros pela equipe e, no fim (topo da trilha), o sorteado.
+    const spins = fresh && mates.length ? Array.from({ length: Math.max(3, Math.ceil(14 / (mates.length + 1))) }, () => shuffled([...mates, person])).flat() : [];
+    const track = [person, ...spins];
+    return '<div class="reel side-' + key + ' relative z-[1] grid justify-items-center gap-[1.4cqw]" data-fresh="' + (fresh ? 1 : 0) + '">'
+      + '<div class="team-box grid w-[26cqw] justify-items-center rounded-[1.2cqw] border-[.2cqw] px-[1.5cqw] py-[1cqw] ' + tone[key].box + '">'
+      + '<h2 class="font-display font-normal uppercase tracking-wide text-[3.2cqw]! ' + tone[key].text + '">' + esc(teamName(game, person.team)) + '</h2></div>'
+      + '<div class="reel-window relative h-[19cqw] w-[22cqw] overflow-hidden rounded-[1.6cqw] border-[.25cqw] ' + tone[key].box + '">'
+      + '<ul class="reel-track m-0 list-none p-0 ' + tone[key].ring + '">' + track.map(other => '<li class="reel-item grid h-[19cqw] content-center justify-items-center gap-[.8cqw] [&_.avatar]:size-[11cqw]! [&_.avatar]:border-[.3cqw]!">'
+        + stageAvatar(other) + '<strong class="max-w-[20cqw] truncate text-[2.4cqw] font-extrabold">' + esc(other.name) + '</strong></li>').join('') + '</ul></div></div>';
+  };
+  return '<section class="scene stage scene-draw font-sans grid! grid-rows-[minmax(0,1fr)]! grid-cols-[minmax(0,1fr)_24cqw_minmax(0,1fr)]! place-items-center! px-[3cqw]! py-[3cqw]!">' + bolt
+    + reel(pair[0], 'a')
+    + '<div class="relative z-[1] grid justify-items-center gap-[1cqw]">' + logo('stage-logo w-[12cqw]! filter-none!')
+    + '<p class="m-0 rounded-[1cqw] bg-stage/85 px-[1.2cqw] py-[.3cqw] text-[1.6cqw] text-haze">Duelo 1x1</p><b class="versus font-display text-[7cqw] font-normal leading-none">VS</b></div>'
+    + reel(pair[1], 'b') + '<div class="flash" aria-hidden="true"></div></section>';
+}
+
 function teamStage(game, teams) {
   const { scene, round } = game;
   const status = new Map((round?.status || []).map(item => [item.id, item]));
@@ -126,12 +153,12 @@ function teamStage(game, teams) {
       ? '<div class="timer-ring" data-start="' + round.start + '" data-deadline="' + round.deadline + '"><b></b><span>tempo</span></div>'
       : '<div class="timer-ring closed"><b>0</b><span>' + (expired ? 'esgotado' : 'encerrado') + '</span></div>';
     return '<section class="' + shell + ' grid-cols-[20cqw_minmax(0,1fr)_20cqw]! px-[3cqw]! py-[2.4cqw]!">' + column(teams[0], 'a')
-      + '<div class="stage-main relative grid min-w-0 content-center justify-items-center gap-[1.6cqw]">'
+      + '<div class="stage-main relative grid w-full min-w-0 max-w-[64cqw] content-center justify-items-center gap-[1.6cqw] justify-self-center">'
       + '<div class="flex items-center gap-[1.2cqw] font-display text-[3.4cqw] uppercase [&_img]:w-[5.5cqw]!">' + logo() + '<span>Quiz na Área</span></div>'
       + '<h1 class="text-[3.6cqw]! font-extrabold leading-tight tracking-tight">' + esc(round.prompt) + '</h1>'
       + '<div class="w-full [&_.answer-grid]:gap-[1.3cqw]! [&_.option]:min-h-[6.4cqw]! [&_.option]:text-[2.9cqw]! [&_.option_b]:text-[2.4cqw]">' + options(round) + '</div>' + clock
-      + (expired ? timeUp('on-stage') : '') + '</div>'
-      + column(teams[1], 'b') + '</section>';
+      + '</div>'
+      + column(teams[1], 'b') + (expired ? timeUp('on-stage') : '') + '</section>';
   }
 
   const showScore = scene === 'result' || scene === 'final';
@@ -151,8 +178,8 @@ function teamStage(game, teams) {
       + '</div><ul class="cloud m-0 grid list-none justify-center gap-x-[.7cqw] gap-y-[1.6cqw] p-0 ' + grid.cols + ' ' + tone[key].ring + '">'
       + people.map(person => stageMember(person, mark(person), grid.item)).join('') + '</ul></div>';
   };
-  // Logo pousa no degrau do raio; sombra só na apresentação.
-  let core = logo('stage-logo w-[20cqw]!' + (scene === 'intro' ? '' : ' filter-none!'));
+  // Logo pousa no degrau do raio, acima da legenda; sombra só na apresentação.
+  const brand = logo('stage-logo w-[15.5cqw]!' + (scene === 'intro' ? '' : ' filter-none!'));
   let caption = '';
   if (scene === 'intro') caption = '<p class="text-[1.4cqw] text-haze">' + modes[game.mode] + '</p><p class="text-[2.2cqw] font-extrabold">' + esc(game.title) + '</p>';
   if (scene === 'result') {
@@ -170,11 +197,14 @@ function teamStage(game, teams) {
       + (leader === -1 ? 'Empate' : 'Vitória de ' + esc(teams[leader].name)) + '</p>';
   }
   // A legenda fica numa placa escura para continuar legível sobre a lâmina inferior do raio.
-  if (caption) core += '<div class="caption grid justify-items-center gap-[.3cqw] rounded-[1.2cqw] bg-stage/85 px-[1.6cqw] py-[.9cqw] text-center [&_p]:m-0">' + caption + '</div>';
+  // A coluna central tem 3 faixas iguais em volta da legenda: a legenda (a resposta) fica
+  // exatamente no centro vertical da tela, e a logo fica logo acima dela, em qualquer proporção.
   return '<section class="' + shell + ' scene-' + scene + ' grid-cols-[minmax(0,1fr)_24cqw_minmax(0,1fr)]! px-[3cqw]! py-[3cqw]!">' + bolt
     + side(teams[0], 'a', 0)
-    + '<div class="stage-center relative z-[1] grid content-start justify-items-center pt-[15.5cqw]">'
-    + '<div class="stage-core grid justify-items-center gap-[1cqw]">' + core + '</div></div>'
+    + '<div class="stage-center absolute inset-y-0 left-1/2 z-[1] grid w-[28cqw] -translate-x-1/2 grid-rows-[1fr_auto_1fr] justify-items-center">'
+    + '<div class="stage-core grid content-end justify-items-center pb-[1.2cqw]">' + brand + '</div>'
+    + '<div class="caption grid justify-items-center gap-[.3cqw] rounded-[1.2cqw] bg-stage/85 px-[1.8cqw] py-[1cqw] text-center [&_p]:m-0">' + caption + '</div><div></div></div>'
+    + '<div aria-hidden="true"></div>'
     + side(teams[1], 'b', 1) + '<div class="flash" aria-hidden="true"></div></section>';
 }
 
@@ -191,11 +221,7 @@ function ledContent(game) {
       + '</div>' + (game.mode === 'easy' ? '<div class="qr-box">' + qr(game.id) + '<b>Escaneie para jogar</b></div>' : '') + '</div></section>';
   }
   const head = title => '<div class="scene-head">' + logo() + '<div class="eyebrow">' + title + '</div></div>';
-  if (scene === 'draw') {
-    const animate = game.drawAt !== lastDraw && Date.now() - game.drawAt < 4500;
-    lastDraw = game.drawAt;
-    return '<section class="scene">' + head('Sorteio · Duelo 1x1') + '<div class="scene-content">' + duelOnAir(game, animate) + '</div></section>';
-  }
+  if (scene === 'draw') return duelStage(game) || '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Sorteando o duelo</p></div></section>';
   if (scene === 'standby') return '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Aguardando a próxima rodada</p></div></section>';
   if (scene === 'question') {
     return '<section class="scene">' + head('Rodada ' + game.roundNumber) + '<div class="scene-content"><h1>' + esc(round.prompt) + '</h1>'
@@ -233,13 +259,26 @@ function loadFx() {
 function renderLed() {
   setupLed();
   const stage = document.getElementById('stage');
+  const key = view ? view.scene + ':' + (view.round?.id || '') : '';
+  const changed = key !== sceneKey;
+  // Troca de cena: a cena antiga sai por cima (zoom, desfoque e varredura) enquanto a nova entra.
+  let leaving = null;
+  if (changed && sceneKey && stage.firstElementChild) {
+    leaving = stage.cloneNode(true);
+    leaving.removeAttribute('id');
+    leaving.classList.add('stage-exit');
+    leaving.setAttribute('aria-hidden', 'true');
+    stage.after(leaving);
+  }
   stage.innerHTML = ledContent(view);
   updateTimers();
-  const key = view ? view.scene + ':' + (view.round?.id || '') : '';
-  if (key !== sceneKey) {
+  if (changed) {
     const before = shownScores;
     sceneKey = key;
-    loadFx().then(fx => fx?.enterScene(stage, view?.scene, before));
+    loadFx().then(fx => {
+      if (leaving) fx ? fx.leaveScene(leaving) : leaving.remove();
+      fx?.enterScene(stage, view?.scene, before);
+    });
   }
   const scores = new Map([...stage.querySelectorAll('.side[data-team] .score')].map(node => [node.closest('.side').dataset.team, Number(node.dataset.score)]));
   if (scores.size) shownScores = scores;
