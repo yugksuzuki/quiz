@@ -16,13 +16,16 @@ function setting(name) {
 
 function database() {
   ready ??= (async () => {
-    const url = setting('TURSO_DATABASE_URL') || setting('LIBSQL_URL');
+    const url = setting('TURSO_DATABASE_URL') || setting('LIBSQL_URL')
+      || Object.values(process.env).find(value => /^libsql:\/\//.test(value || ''));
     if (!url) {
       failure = 'missing-url';
       throw new Error('TURSO_DATABASE_URL não configurada.');
     }
     failure = 'connection';
-    const client = createClient({ url, authToken: setting('TURSO_AUTH_TOKEN') || setting('LIBSQL_AUTH_TOKEN') || undefined });
+    const tokenKey = Object.keys(process.env).find(key => /(TURSO|LIBSQL).*TOKEN/i.test(key) && process.env[key]);
+    const authToken = setting('TURSO_AUTH_TOKEN') || setting('LIBSQL_AUTH_TOKEN') || (tokenKey ? process.env[tokenKey] : '');
+    const client = createClient({ url, authToken: authToken || undefined });
     // Cria as tabelas na primeira execução; as instruções usam IF NOT EXISTS.
     await client.batch(SCHEMA, 'write');
     failure = '';
@@ -65,6 +68,8 @@ async function handle(request) {
       database: status,
       admin: Boolean(process.env.QUIZ_ADMIN_PASSWORD), led: Boolean(process.env.QUIZ_LED_PASSWORD),
       sessionSecret: (process.env.QUIZ_SESSION_SECRET || '').length >= 32,
+      // Somente nomes de variáveis, nunca os valores.
+      databaseVariables: DB ? undefined : Object.keys(process.env).filter(key => /TURSO|LIBSQL|DATABASE|DB_/i.test(key)).sort(),
     }, { headers: { 'Cache-Control': 'no-store' } });
   }
   return worker.fetch(target, {
