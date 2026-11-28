@@ -84,7 +84,7 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 .timer-line b { color:var(--cyan); font-variant-numeric:tabular-nums; min-width:4ch; text-align:right; }
 .timer-line b.urgent { color:var(--red); }
 .answer-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; }
-.option { display:flex; align-items:center; justify-content:flex-start; min-height:70px; gap:.75rem; padding:.75rem; background:linear-gradient(135deg,#293951,#151d37); border:1px solid #536687; border-radius:11px; color:var(--ink); font-weight:790; text-align:left; overflow-wrap:break-word; hyphens:manual; }
+.option { display:flex; align-items:center; justify-content:flex-start; min-height:70px; gap:.75rem; padding:.75rem; background:linear-gradient(135deg,#293951,#151d37); border:1px solid #536687; border-radius:11px; color:var(--ink); font-weight:790; text-align:left; overflow-wrap:anywhere; }
 .option:disabled { opacity:.75; }
 .option b { display:grid; place-items:center; flex:none; font-size:.9em; width:2em; aspect-ratio:1; background:#405276; border:1px solid #7796bb; border-radius:7px; }
 .option.selected { border-color:var(--cyan); background:#113c52; opacity:1; }
@@ -308,22 +308,3 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 .perf-menu strong { display:block; font-size:.95rem; }
 .perf-menu small { display:block; margin-top:.15rem; color:var(--muted); font-weight:400; font-size:.82rem; line-height:1.35; }
 @media(max-width:580px) { .perf > summary span { display:none; } .perf > summary { padding:.45rem .55rem; } }
-
-/* Alternativas: linhas mais juntas quando quebram, sem partir palavras no meio */
-.option > span { line-height:1.12; text-wrap:balance; }
-.scene .option { padding-block:.7cqw; }
-
-/* Barra do tempo no topo: "Tempo" à esquerda e o relógio à direita (longe do apresentador) */
-.time-bar .timer-ring { width:8.4cqw; }
-.time-bar .timer-ring b { font-size:3.4cqw; }
-.timer-label { color:var(--muted); }
-.time-bar:has(.timer-ring.urgent) .timer-label { color:var(--red); }
-.time-bar:has(.timer-ring.bomb) .timer-label { animation:bomb 1s cubic-bezier(.3,1.6,.5,1) infinite; transform-origin:left center; }
-
-/* Flares do telão no modo leve (sem o fundo 3D): azul em cima à esquerda, vermelho embaixo à direita, estáticos */
-.lite .arena::after { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
-  background:
-    radial-gradient(22% 30% at 6% 9%, #3d86ffb3, #2f7bff40 45%, transparent 72%),
-    linear-gradient(180deg, transparent calc(9% - .45%), #8fbcff80 9%, transparent calc(9% + .45%)) no-repeat 0 0 / 50% 100%,
-    radial-gradient(22% 30% at 94% 91%, #ff3b52b3, #ff2d4640 45%, transparent 72%),
-    linear-gradient(180deg, transparent calc(91% - .45%), #ff8a9680 91%, transparent calc(91% + .45%)) no-repeat 100% 0 / 50% 100%; }
