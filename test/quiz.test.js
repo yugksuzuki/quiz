@@ -302,3 +302,27 @@ test('Deck PERGUNTAS BÍBLICAS é carregado uma vez e pode ser excluído', async
     await fresh.dispose();
   }
 });
+
+test('Tempo por pergunta ajustável em todos os modos e entre perguntas', () => {
+  const bank = [{ ...q, id:'a' }, { ...q, id:'b' }];
+  for (const mode of ['live', 'easy', 'duel', 'custom']) {
+    const game = newGame({ mode },0);
+    control(game,{ action:'configure', title:'T', duration:30, count:1 },bank,0,()=>0);
+    assert.equal(game.duration,30, mode);
+  }
+  const game = newGame({ mode:'live' },0);
+  const run = (action, input = {}, now = 0) => control(game,{ action,...input },bank,now,()=>0);
+  assert.throws(() => run('configure',{ title:'T', duration:0 }), /1 a 300/);
+  run('addPlayer',{ name:'Ana' });
+  run('start');
+  run('setDuration',{ duration:25 });
+  run('release',{},1000);
+  assert.equal(game.round.deadline,1000 + 25000);
+  assert.throws(() => run('setDuration',{ duration:40 },2000), /pergunta aberta/);
+  run('close',{},3000);
+  run('reveal',{},3100);
+  run('setDuration',{ duration:40 },3200);
+  run('next');
+  run('release',{},5000);
+  assert.equal(game.round.deadline,5000 + 40000);
+});

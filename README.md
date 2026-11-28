@@ -75,3 +75,7 @@ WINDOW=1000 node scripts/carga.mjs 100 100 3
 ```
 
 Argumentos: jogadores, atraso em ms por consulta ao banco e número de rodadas. `WINDOW` é a janela em ms em que todos respondem (1000 = todos no mesmo segundo).
+
+## Tempo por pergunta
+
+Todos os modos começam com 20 segundos e o tempo pode ser ajustado de 5 a 300 segundos na Preparação. Durante a partida, o campo **Tempo por pergunta** no Controle ao vivo muda o tempo entre uma pergunta e outra (vale a partir da próxima). Com internet ruim no local, use de 25 a 30 segundos.

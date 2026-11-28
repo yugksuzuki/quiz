@@ -83,6 +83,11 @@ export function deckPool(game, bank) {
   return game.deck ? bank.filter(question => question.deck === game.deck) : bank;
 }
 
+function validDuration(value) {
+  requireRule(Number.isInteger(value) && value >= 1 && value <= 300, 'Escolha um tempo de 1 a 300 segundos.', 400);
+  return value;
+}
+
 function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
   requireRule(game.phase === 'setup', 'Altere a configuração antes de iniciar.');
   if (action === 'configure') {
@@ -91,10 +96,8 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
     if (game.mode !== 'duel' && game.mode !== 'easy') {
       game.rankedBy = body.rankedBy === 'teams' ? 'teams' : 'players';
     }
-    if (game.mode === 'custom' || game.mode === 'duel') {
-      requireRule(Number.isInteger(body.duration) && body.duration >= 1 && body.duration <= 300, 'Escolha um tempo de 1 a 300 segundos.', 400);
-      game.duration = body.duration;
-    }
+    // Tempo por pergunta ajustável em todos os modos (padrão 20 s). Internet ruim pede 25 a 30 s.
+    if (body.duration !== undefined) game.duration = validDuration(body.duration);
     if (game.mode === 'custom') {
       requireRule(Number.isInteger(body.count) && body.count >= 1 && body.count <= 200, 'Escolha entre 1 e 200 perguntas.', 400);
       game.count = body.count;
@@ -264,6 +267,11 @@ export function control(game, body, bank, now, randomInt) {
       game.phase = 'ready';
       game.drawn = [];
       game.round = null;
+      return;
+    case 'setDuration':
+      // Durante a partida: muda o tempo a partir da próxima pergunta (não altera a que está aberta).
+      requireRule(phase !== 'open', 'Mude o tempo entre as perguntas, não com uma pergunta aberta.');
+      game.duration = validDuration(body.duration);
       return;
     case 'neutral':
       game.neutral = true;

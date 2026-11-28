@@ -89,7 +89,7 @@ function dashboard() {
 
 function setupConfig() {
   return '<section class="card stack"><h2>Configuração</h2><form class="stack" data-form="configure"><div class="fields"><label class="span">Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label>'
-    + (['duel','custom'].includes(game.mode) ? '<label>Tempo por pergunta (segundos)<input type="number" name="duration" min="1" max="300" required value="' + game.duration + '"></label>' : '')
+    + '<label>Tempo por pergunta (segundos)<input type="number" name="duration" min="5" max="300" step="1" required value="' + game.duration + '"></label>'
     + (game.mode === 'custom' ? '<label>Quantidade de perguntas<input type="number" name="count" min="1" max="200" required value="' + (game.count || 1) + '"></label>' : '')
     + (is(game.mode, 'live', 'custom') ? '<label>Classificação<select name="rankedBy"><option value="players">Individual</option><option value="teams"' + (game.rankedBy === 'teams' ? ' selected' : '') + '>Por equipes</option></select></label>' : '')
     + (game.mode !== 'custom' ? '<label class="span">Deck de perguntas<select name="deck">' + deckOptions(game.deck, 'Todos os decks') + '</select></label>' : '')
@@ -193,6 +193,11 @@ function liveMain() {
     controls.unshift(button(game.mode === 'duel' ? 'Preparar próximo duelo' : 'Preparar próxima pergunta', 'next', 'primary'));
   }
   if (game.phase !== 'final') controls.push(button('Encerrar partida', 'end', 'danger'));
+  // Ajuste do tempo no meio da partida (entre perguntas): vale a partir da próxima.
+  const timing = !['open', 'final'].includes(game.phase) ? '<form class="row" data-form="setDuration"><label class="grow">Tempo por pergunta (segundos)'
+    + '<input type="number" name="duration" min="5" max="300" step="1" required value="' + game.duration + '"></label>'
+    + '<div class="self-end">' + button('Salvar tempo', 'submit', 'small') + '</div></form>'
+    + '<p class="muted small-note">Vale a partir da próxima pergunta. Com internet ruim, use de 25 a 30 segundos.</p>' : '';
   const statuses = new Map(round?.progress?.map(item => [item.id,item.elapsed]));
   const roster = game.roster.map(person => {
     const elapsed = statuses.get(person.id);
@@ -205,7 +210,7 @@ function liveMain() {
   return '<div class="stack">' + replayCard() + '<section class="card stack"><div class="row between"><h2>Controle ao vivo</h2><span class="pill">' + phases[game.phase] + '</span></div>'
     + '<p class="muted">No LED · ' + scenes[game.scene] + '</p>' + drawForm()
     + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
-    + releaseForm() + '<div class="row">' + controls.join('') + '</div></section>'
+    + releaseForm() + '<div class="row">' + controls.join('') + '</div>' + (timing ? '<hr class="rule">' + timing : '') + '</section>'
     + (round ? '<section class="card stack"><div class="row between"><span class="font-semibold text-team-a">Rodada ' + game.roundNumber + '</span><span class="pill">'
       + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
       + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
@@ -342,6 +347,7 @@ async function handleForm(event) {
       if (action === 'configure') payload = { ...input, duration:Number(input.duration), count:Number(input.count) };
       if (action === 'addCustom') payload = inputQuestion(data);
       if (action === 'importDeck') payload = { deck:input.deck, count:Number(input.count) };
+      if (action === 'setDuration') payload = { duration:Number(input.duration) };
       if (action === 'addPlayer' || action === 'editPlayer') {
         payload = { name:input.name, team:input.team, photo:await photoData(input.photo), id:editing };
       }
@@ -353,6 +359,7 @@ async function handleForm(event) {
     if (action === 'import') inform('Jogadores reaproveitados. Confira as equipes antes de iniciar.');
     else if (action === 'importDeck') inform('Perguntas adicionadas do deck.');
     else if (action === 'deck') inform('Deck criado.');
+    else if (action === 'setDuration') inform('Tempo salvo: ' + game.duration + ' segundos a partir da próxima pergunta.');
     else if (['configure','bank','addTeam','addPlayer','editPlayer','addCustom'].includes(action)) inform('Alterações salvas.');
   } catch (error) {
     inform(error.message, true);
