@@ -319,10 +319,16 @@ export default {
       const asset = Object.hasOwn(ASSETS, pathname) ? ASSETS[pathname]
         : /^\/(?:admin|led|jogador)?\/?$/.test(pathname) ? ASSETS['/index.html'] : null;
       requireRule(asset, 'Página não encontrada.', 404);
+      // Versão do arquivo (ETag): se o aparelho já tem esta versão, responde 304 sem reenviar nada.
+      const headers = {
+        ...security, 'Content-Type': asset.mime, ETag: asset.etag,
+        'Cache-Control': asset.cache === 'long' ? 'public, max-age=604800, stale-while-revalidate=2592000' : 'public, max-age=0, must-revalidate',
+        // A CDN da Vercel guarda os arquivos até o próximo deploy (que limpa o cache).
+        'Vercel-CDN-Cache-Control': 'max-age=31536000',
+      };
+      if (asset.etag && request.headers.get('if-none-match') === asset.etag) return new Response(null, { status: 304, headers });
       const data = asset.base64 ? Uint8Array.from(atob(asset.data), char => char.charCodeAt(0)) : asset.data;
-      return new Response(request.method === 'HEAD' ? null : data, {
-        headers: { ...security, 'Content-Type': asset.mime, 'Cache-Control': 'no-cache' },
-      });
+      return new Response(request.method === 'HEAD' ? null : data, { headers });
     } catch (error) {
       if (error instanceof RuleError) return json({ error: error.message }, error.status);
       console.error(error.message);

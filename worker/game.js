@@ -1,8 +1,8 @@
 export const MODES = {
-  live: 'Padrão Live',
+  live: 'Live',
   custom: 'Customizado',
-  easy: 'Easy',
-  duel: 'Duelo 1x1',
+  easy: 'Cada um por si',
+  duel: 'X1',
 };
 
 export const TIME_STEP = 100;
@@ -54,19 +54,19 @@ function player(name, team = '', photo = '') {
 
 export function adoptTeams(game, source) {
   requireRule(game.phase === 'setup', 'Os jogadores são importados na preparação.');
-  requireRule(game.mode !== 'easy', 'No Easy os jogadores entram pelo QR Code.');
+  requireRule(game.mode !== 'easy', 'No modo Cada um por si, os jogadores entram pelo QR Code.');
   requireRule(source.players.length, 'A partida selecionada não tem jogadores.');
   // Traz todos os jogadores (com nome e foto) e, quando houver, as equipes de cada um.
-  // Partidas sem equipes (Easy ou Padrão Live individual) também podem ser reaproveitadas.
+  // Partidas sem equipes (Cada um por si ou Live individual) também podem ser reaproveitadas.
   const mapping = new Map(source.teams.map(team => [team.id, crypto.randomUUID()]));
   game.teams = source.teams.map(team => ({ id: mapping.get(team.id), name: team.name }));
   game.players = source.players.map(person => player(person.name, mapping.get(person.team) || '', person.photo));
   if (game.mode === 'live' || game.mode === 'custom') {
     game.rankedBy = game.players.length && game.players.every(person => person.team) ? 'teams' : 'players';
   }
-  requireRule(game.mode !== 'live' || game.players.length <= 20, 'O Padrão Live aceita até 20 jogadores.');
+  requireRule(game.mode !== 'live' || game.players.length <= 20, 'O Live aceita até 20 jogadores.');
   requireRule(game.mode !== 'live' || game.teams.every(team => teamSize(game, team.id) <= TEAM_LIMIT),
-    'No Padrão Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
+    'No Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
   game.pair = [];
   game.drawn = [];
   game.cycles = {};
@@ -122,11 +122,11 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
   }
   if (action === 'addPlayer' || action === 'editPlayer') {
     const name = textValue(body.name);
-    requireRule(game.mode !== 'easy', 'No Easy, os jogadores entram pelo QR Code.');
+    requireRule(game.mode !== 'easy', 'No modo Cada um por si, os jogadores entram pelo QR Code.');
     requireRule(name, 'Informe o nome do jogador.', 400);
     requireRule(!body.team || game.teams.some(team => team.id === body.team), 'Selecione uma equipe válida.', 400);
     requireRule(game.mode !== 'live' || !body.team || teamSize(game, body.team, body.id) < TEAM_LIMIT,
-      'No Padrão Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
+      'No Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
     if (action === 'editPlayer') {
       const person = game.players.find(person => person.id === body.id);
       requireRule(person, 'Jogador não encontrado.', 404);
@@ -236,7 +236,7 @@ export function control(game, body, bank, now, randomInt) {
       return;
     }
     case 'close':
-      // Fecha a rodada antes do prazo, por exemplo quando um jogador do Easy saiu sem responder.
+      // Fecha a rodada antes do prazo, por exemplo quando um jogador do Cada um por si saiu sem responder.
       requireRule(phase === 'open', 'Não há respostas abertas para fechar.');
       game.round.deadline = Math.max(game.round.start, now);
       return;
@@ -320,7 +320,7 @@ export function answer(game, token, body, now) {
   }
   requireRule(phaseAt(game, now) === 'open', 'O tempo para responder acabou.');
   requireRule(Number.isInteger(body.choice) && body.choice >= 0 && body.choice < round.question.options.length, 'Escolha uma alternativa válida.', 400);
-  // Tempos registrados em décimos de segundo: dois acertos no mesmo décimo empatam no Duelo 1x1.
+  // Tempos registrados em décimos de segundo: dois acertos no mesmo décimo empatam no X1.
   const elapsed = Math.round(Math.max(0, now - round.start) / TIME_STEP) * TIME_STEP;
   round.answers[person.id] = { choice: body.choice, elapsed };
 }

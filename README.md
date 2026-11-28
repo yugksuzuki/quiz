@@ -12,10 +12,10 @@ Game quiz ao vivo com três telas sincronizadas e quatro modos de jogo. A admini
 
 ## Modos de jogo
 
-- **Padrão Live** usa o banco de perguntas e aceita até 20 jogadores cadastrados, com no máximo 10 por equipe.
+- **Live** usa o banco de perguntas e aceita até 20 jogadores cadastrados, com no máximo 10 por equipe.
 - **Customizado** usa perguntas, duração e quantidade configuradas pelo administrador.
-- **Easy** usa o banco de perguntas e recebe jogadores por QR Code e nome.
-- **Duelo 1x1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Vence quem acertar em menos tempo.
+- **Cada um por si** usa o banco de perguntas e recebe jogadores por QR Code e nome.
+- **X1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Vence quem acertar em menos tempo.
 
 Cada acerto vale 10 pontos. O placar pode ser individual ou por equipes, conforme o modo.
 
@@ -57,7 +57,7 @@ As telas consultam o servidor a cada segundo, e cada consulta conta como uma exe
 
 ## Decks de perguntas
 
-O banco de perguntas é organizado em decks. Na aba **Banco de perguntas** do admin dá para criar e excluir decks, cadastrar perguntas em um deck e buscar perguntas. Na configuração da partida (Padrão Live, Easy e Duelo 1x1) escolha o deck usado; as perguntas são sorteadas dele. No Customizado, use **Adicionar perguntas de um deck**.
+O banco de perguntas é organizado em decks. Na aba **Banco de perguntas** do admin dá para criar e excluir decks, cadastrar perguntas em um deck e buscar perguntas. Na configuração da partida (Live, Cada um por si e X1) escolha o deck usado; as perguntas são sorteadas dele. No Customizado, use **Adicionar perguntas de um deck**.
 
 O deck **PERGUNTAS BÍBLICAS** (1061 perguntas) vem com o jogo e é carregado no banco no primeiro acesso ao admin. Se for excluído, não volta sozinho. Para gerar um deck a partir de um arquivo `.md` no mesmo formato:
 

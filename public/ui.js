@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 
-export const modes = { live: 'Padrão Live', custom: 'Customizado', easy: 'Easy', duel: 'Duelo 1x1' };
+export const modes = { live: 'Live', custom: 'Customizado', easy: 'Cada um por si', duel: 'X1' };
 export const phases = { setup:'Preparação', intro:'Apresentação', draw:'Jogadores sorteados', open:'Respostas abertas', closed:'Respostas encerradas', revealed:'Resultado liberado', ready:'Próxima rodada', final:'Encerrada' };
 export const scenes = { neutral:'Tela neutra', intro:'Apresentação', draw:'Sorteio', question:'Pergunta', result:'Resultado da rodada', standby:'Aguardando', final:'Resultado final' };
 export const app = document.getElementById('app');
@@ -43,13 +43,23 @@ export async function api(path, input, token) {
   const start = Date.now();
   const headers = token ? { 'X-Quiz-Player': token } : {};
   if (input !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch('/api/' + path, {
-    headers, method: input === undefined ? 'GET' : 'POST', body: input === undefined ? undefined : JSON.stringify(input),
-  });
+  // Internet ruim: cada pedido desiste em 9 s para não acumular consultas presas.
+  let response;
+  try {
+    response = await fetch('/api/' + path, {
+      headers, method: input === undefined ? 'GET' : 'POST', body: input === undefined ? undefined : JSON.stringify(input),
+      signal: AbortSignal.timeout ? AbortSignal.timeout(9000) : undefined, cache: 'no-store',
+    });
+  } catch {
+    const error = new Error('Sem conexão com o servidor. Tentando de novo.');
+    error.network = true;
+    throw error;
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || 'Falha na conexão. Tente novamente.');
     error.status = response.status;
+    error.network = response.status >= 500;
     throw error;
   }
   const clock = data.serverTime ?? data.view?.serverTime;
@@ -58,7 +68,8 @@ export async function api(path, input, token) {
 }
 
 export function logo(className = '') {
-  return '<img class="' + className + '" src="/logo.png" alt="Quiz na Área">';
+  // WebP (58 KB, era um PNG de 272 KB) com proporção fixa: a tela não pula enquanto a imagem carrega.
+  return '<img class="' + className + '" src="/logo.webp" width="442" height="412" decoding="async" alt="Quiz na Área">';
 }
 
 export function topbar(actions = '') {

@@ -62,7 +62,7 @@ function questionBank() {
     + (deckList ? '<ul class="list">' + deckList + '</ul>' : '<p class="muted">Nenhum deck criado.</p>')
     + '<form class="row" data-form="deck"><label class="grow">Novo deck<input name="name" maxlength="60" required placeholder="Ex. Perguntas de Natal"></label>'
     + '<div class="self-end">' + button('Criar deck', 'submit') + '</div></form></section>'
-    + '<section class="card stack"><div><h2>Banco de perguntas</h2><p class="muted">Usado no Padrão Live, Easy e Duelo 1x1, e para importar no Customizado.</p></div>'
+    + '<section class="card stack"><div><h2>Banco de perguntas</h2><p class="muted">Usado no Live, Cada um por si e X1, e para importar no Customizado.</p></div>'
     + '<form class="stack" data-form="bank">' + questionFields()
     + '<label>Deck<select name="deck">' + deckOptions(bankDeck === 'all' || bankDeck === 'none' ? '' : bankDeck, 'Sem deck') + '</select></label>'
     + '<div>' + button('Cadastrar pergunta', 'submit', 'primary') + '</div></form><hr class="rule">'
@@ -77,8 +77,8 @@ function questionBank() {
 
 function dashboard() {
   const games = metadata.games.map(item => '<a class="card game-card" href="/admin?partida=' + item.id + '"><span class="pill">'
-    + modes[item.mode] + '</span><h3>' + esc(item.title) + '</h3><span class="muted">' + phases[item.phase] + (metadata.current === item.id ? ' · Selecionada' : '') + '</span></a>').join('');
-  return '<div class="row between title-row"><div><div class="eyebrow">Administração</div><h1>Partidas</h1></div></div>'
+    + modes[item.mode] + '</span><h3>' + esc(item.title) + '</h3><span class="muted">' + phases[item.phase] + (metadata.current === item.id ? ', selecionada para os jogadores' : '') + '</span></a>').join('');
+  return '<div class="row between title-row"><h1>Partidas</h1></div>'
     + '<div class="dashboard"><div class="stack"><section class="card stack"><h2>Nova partida</h2><form class="stack" data-form="create"><div class="fields">'
     + '<label>Nome da partida<input name="title" maxlength="80" placeholder="Ex. Quiz de sábado"></label><label>Modo de jogo<select name="mode">'
     + Object.entries(modes).map(([id,label]) => '<option value="' + id + '">' + label + '</option>').join('')
@@ -107,7 +107,7 @@ function importTeams() {
       + (item.teams ? ', ' + item.teams + ' equipes' : '') + ')</option>').join('')
     + '</select></label><div class="row">' + button('Reaproveitar jogadores', 'submit', 'small')
     + button('Usar jogadores da última partida', 'importLast', 'small', last.id)
-    + (game.mode === 'duel' && lastLive && lastLive.id !== last.id ? button('Usar equipes do último Padrão Live', 'importLast', 'small', lastLive.id) : '')
+    + (game.mode === 'duel' && lastLive && lastLive.id !== last.id ? button('Usar equipes do último Live', 'importLast', 'small', lastLive.id) : '')
     + '</div></form><hr class="rule">';
 }
 
@@ -177,7 +177,7 @@ function replayCard() {
     + Object.entries(modes).map(([id, label]) => '<option value="' + id + '"' + (id === game.mode ? ' selected' : '') + '>' + label + '</option>').join('')
     + '</select></label><label>Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label></div>'
     + (teams ? '<label class="check"><input type="checkbox" name="keep" checked> Manter os jogadores desta partida (com fotos e equipes, se houver)</label>'
-      + '<p class="muted small-note">No Easy os jogadores entram pelo QR Code, então as equipes não são copiadas.</p>' : '')
+      + '<p class="muted small-note">No modo Cada um por si, os jogadores entram pelo QR Code, então as equipes não são copiadas.</p>' : '')
     + '<div>' + button('Criar nova partida', 'submit', 'primary') + '</div></form></section>';
 }
 
@@ -206,7 +206,7 @@ function liveMain() {
     + '<p class="muted">No LED · ' + scenes[game.scene] + '</p>' + drawForm()
     + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
     + releaseForm() + '<div class="row">' + controls.join('') + '</div></section>'
-    + (round ? '<section class="card stack"><div class="row between"><span class="eyebrow">Rodada ' + game.roundNumber + '</span><span class="pill">'
+    + (round ? '<section class="card stack"><div class="row between"><span class="font-semibold text-team-a">Rodada ' + game.roundNumber + '</span><span class="pill">'
       + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
       + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
     + (game.ranking.length ? '<section class="card stack"><h2>Placar</h2>' + scoreList(game.ranking) + '</section>' : '')
@@ -216,7 +216,7 @@ function liveMain() {
 function render() {
   app.innerHTML = topbar('<a class="button small" href="/admin">Partidas</a>' + button('Sair', 'logout', 'small'))
     + '<main class="wrap">' + (game
-      ? '<div class="row between title-row"><div><div class="eyebrow">' + modes[game.mode] + '</div><h1>' + esc(game.title) + '</h1></div><span class="pill rose">' + phases[game.phase] + '</span></div>'
+      ? '<div class="row between title-row"><div class="stack gap-2!"><span class="pill">' + modes[game.mode] + '</span><h1>' + esc(game.title) + '</h1></div><span class="pill rose">' + phases[game.phase] + '</span></div>'
         + '<div class="tabs" role="tablist" aria-label="Área administrativa">'
         + (game.phase === 'setup' ? '<button role="tab" data-action="setup" aria-selected="' + (tab === 'setup') + '">Preparação</button>' : '')
         + '<button role="tab" data-action="live" aria-selected="' + (tab === 'live') + '">Controle ao vivo</button>'
@@ -319,7 +319,7 @@ async function handleForm(event) {
         try {
           await api('admin/' + result.id, { action:'import', source:game.id });
         } catch (error) {
-          // A nova partida já existe; avisa o motivo (ex.: limite de 10 por equipe no Padrão Live) e segue para ajustar.
+          // A nova partida já existe; avisa o motivo (ex.: limite de 10 por equipe no Live) e segue para ajustar.
           inform('Partida criada sem as equipes: ' + error.message, true);
         }
       }

@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -27,20 +28,30 @@ async function bundle(entry) {
   return result.outputFiles[0].text;
 }
 
+const binary = async file => (await readFile(path(file))).toString('base64');
+
 // Arquivos do site embutidos no servidor (Cloudflare Worker ou função da Vercel).
+// cache "revalidate": muda a cada deploy, o navegador confere a versão (ETag) e recebe 304 se nada mudou.
+// cache "long": fontes, logo e ícone; ficam guardados no aparelho e na CDN.
 export async function buildAssets() {
   const js = 'text/javascript; charset=utf-8';
+  const css = 'text/css; charset=utf-8';
   const assets = {
-    '/index.html': { mime:'text/html; charset=utf-8', data:await readFile(path('public/index.html'), 'utf8') },
-    '/style.css': { mime:'text/css; charset=utf-8', data:await readFile(path('public/style.css'), 'utf8') },
-    '/tailwind.css': { mime:'text/css; charset=utf-8', data:tailwind() },
-    '/app.js': { mime:js, data:await bundle('public/app.js') },
-    // GSAP e Three.js ficam fora do app.js: só o painel de LED carrega este arquivo.
-    '/led-fx.js': { mime:js, data:await bundle('public/led-fx.js') },
-    '/logo.png': { mime:'image/png', data:(await readFile(path('public/logo.png'))).toString('base64'), base64:true },
+    '/index.html': { mime:'text/html; charset=utf-8', data:await readFile(path('public/index.html'), 'utf8'), cache:'revalidate' },
+    '/style.css': { mime:css, data:await readFile(path('public/style.css'), 'utf8'), cache:'revalidate' },
+    '/tailwind.css': { mime:css, data:tailwind(), cache:'revalidate' },
+    '/app.js': { mime:js, data:await bundle('public/app.js'), cache:'revalidate' },
+    // Só o telão baixa estes: animações (GSAP) e, em aparelhos que aguentam, o fundo 3D (Three.js).
+    '/led-fx.js': { mime:js, data:await bundle('public/led-fx.js'), cache:'revalidate' },
+    '/led-bg.js': { mime:js, data:await bundle('public/led-bg.js'), cache:'revalidate' },
+    '/logo.webp': { mime:'image/webp', data:await binary('public/logo.webp'), base64:true, cache:'long' },
+    '/icon-192.png': { mime:'image/png', data:await binary('public/icon-192.png'), base64:true, cache:'long' },
   };
   for (const [route, source] of Object.entries(fonts)) {
-    assets[route] = { mime:'font/woff2', data:(await readFile(path('node_modules/' + source))).toString('base64'), base64:true };
+    assets[route] = { mime:'font/woff2', data:await binary('node_modules/' + source), base64:true, cache:'long' };
+  }
+  for (const asset of Object.values(assets)) {
+    asset.etag = '"' + createHash('sha256').update(asset.data).digest('base64url').slice(0, 22) + '"';
   }
   return assets;
 }

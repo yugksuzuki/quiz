@@ -15,6 +15,36 @@ let mutation = 0;
 let failure = '';
 let checkedAt = 0;
 let page = 0;
+let misses = 0;
+
+// Modo leve: aparelho fraco, economia de dados ou internet lenta. Desliga o fundo 3D e os desfoques
+// e mantém o jogo fluido. Também pode ser forçado com ?leve=1 (ou desligado com ?leve=0) no endereço.
+const connection = navigator.connection || {};
+const forced = new URLSearchParams(location.search).get('leve');
+const lite = forced !== null ? forced === '1'
+  : Boolean(connection.saveData) || /(^|-)2g$|^3g$/.test(connection.effectiveType || '')
+    || matchMedia('(prefers-reduced-data: reduce)').matches
+    || (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2
+    || ((navigator.hardwareConcurrency || 8) <= 4 && (navigator.deviceMemory || 8) <= 3);
+document.documentElement.classList.toggle('lite', lite);
+
+// Aviso discreto de conexão: aparece depois de 2 falhas seguidas e some ao reconectar.
+function connectionStatus(online) {
+  let banner = document.getElementById('net');
+  if (online) {
+    banner?.classList.add('is-back');
+    setTimeout(() => banner?.remove(), 1600);
+    return;
+  }
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'net';
+    banner.setAttribute('role', 'status');
+    document.body.append(banner);
+  }
+  banner.classList.remove('is-back');
+  banner.textContent = 'Reconectando…';
+}
 
 function home() {
   app.innerHTML = topbar('<a href="/led" class="button small">Painel de LED</a><a href="/admin" class="button small">Administração</a>')
@@ -25,12 +55,16 @@ function home() {
 function setupLed() {
   if (document.getElementById('arena')) return;
   document.body.classList.add('led-page');
-  loadFx().then(fx => fx?.startBackground(document.querySelector('.fx-canvas')));
+  // Fundo 3D só em aparelhos que aguentam, e depois que a tela já apareceu.
+  if (!lite) {
+    const idle = window.requestIdleCallback || (callback => setTimeout(callback, 600));
+    idle(() => import(bgUrl).then(bg => bg.startBackground(document.querySelector('.fx-canvas'))).catch(() => {}));
+  }
   app.innerHTML = topbar('<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
     + '<main class="led-wrap"><div class="arena" id="arena" aria-label="Transmissão do quiz"><canvas class="fx-canvas" aria-hidden="true"></canvas><div id="stage" class="stage-frame"></div></div></main>';
 }
 
-// Equipes em cena: as duas equipes com jogadores ou, no Duelo 1x1, as equipes dos sorteados.
+// Equipes em cena: as duas equipes com jogadores ou, no X1, as equipes dos sorteados.
 function stageTeams(game) {
   const drawnTeams = game.drawn.map(id => game.roster.find(person => person.id === id)?.team).filter(Boolean);
   if (drawnTeams.length === 2 && drawnTeams[0] !== drawnTeams[1]) return drawnTeams.map(id => game.teams.find(team => team.id === id));
@@ -87,7 +121,7 @@ function stageMember(person, mark, item) {
     + stageAvatar(person) + '<span class="max-w-full truncate font-bold">' + esc(person.name) + '</span>' + (state ? state.label : '') + '</li>';
 }
 
-// Duelo 1x1: cada equipe ganha uma roleta que gira pelos seus jogadores e para no sorteado.
+// X1: cada equipe ganha uma roleta que gira pelos seus jogadores e para no sorteado.
 // O sorteio é do servidor; aqui só se encena a revelação. O sorteado é o 1º item da trilha,
 // então sem animação (recarregar a página, reduzir movimento) a roleta já mostra o resultado.
 function shuffled(list) {
@@ -118,7 +152,7 @@ function duelStage(game) {
   return '<section class="scene stage scene-draw font-sans grid! grid-rows-[minmax(0,1fr)]! grid-cols-[minmax(0,1fr)_24cqw_minmax(0,1fr)]! place-items-center! px-[3cqw]! py-[3cqw]!">' + bolt
     + reel(pair[0], 'a')
     + '<div class="relative z-[1] grid justify-items-center gap-[1cqw]">' + logo('stage-logo w-[12cqw]! filter-none!')
-    + '<p class="m-0 rounded-[1cqw] bg-stage/85 px-[1.2cqw] py-[.3cqw] text-[1.6cqw] text-haze">Duelo 1x1</p><b class="versus font-display text-[7cqw] font-normal leading-none">VS</b></div>'
+    + '<p class="m-0 rounded-[1cqw] bg-stage/85 px-[1.2cqw] py-[.3cqw] text-[1.6cqw] text-haze">X1</p><b class="versus font-display text-[7cqw] font-normal leading-none">VS</b></div>'
     + reel(pair[1], 'b') + '<div class="flash" aria-hidden="true"></div></section>';
 }
 
@@ -223,12 +257,16 @@ function ledContent(game) {
       + '<span class="eyebrow">' + modes[game.mode] + '</span><h1>' + esc(game.title) + '</h1>' + (list ? '<div class="stage-teams">' + list + '</div>' : '')
       + '</div>' + (game.mode === 'easy' ? '<div class="qr-box">' + qr(game.id) + '<b>Escaneie para jogar</b></div>' : '') + '</div></section>';
   }
-  const head = title => '<div class="scene-head">' + logo() + '<div class="eyebrow">' + title + '</div></div>';
+  // Cabeçalho das cenas sem equipes: logo + título em texto normal (sem rótulo em caixa alta espaçada).
+  const head = title => '<div class="scene-head">' + logo() + '<span class="text-[2cqw] font-semibold text-haze">' + title + '</span></div>';
   if (scene === 'draw') return duelStage(game) || '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Sorteando o duelo</p></div></section>';
   if (scene === 'standby') return '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Aguardando a próxima rodada</p></div></section>';
   if (scene === 'question') {
     return '<section class="scene">' + head('Rodada ' + game.roundNumber) + '<div class="scene-content"><h1>' + esc(round.prompt) + '</h1>'
-      + options(round) + (game.phase === 'open' ? timer(round) : round.answered < round.total ? timeUp('on-stage') : '<p>Respostas encerradas</p>') + '</div></section>';
+      + options(round) + (game.phase === 'open'
+        ? '<div class="timer-ring justify-self-center" data-start="' + round.start + '" data-deadline="' + round.deadline + '"><b></b><span>tempo</span></div>'
+        : '<div class="timer-ring closed justify-self-center"><b>0</b><span>encerrado</span></div>') + '</div>'
+      + (game.phase !== 'open' && round.answered < round.total ? timeUp('on-stage') : '') + '</section>';
   }
   const outcome = round?.outcome;
   let result = '';
@@ -250,6 +288,7 @@ function ledContent(game) {
 
 // GSAP e Three.js vêm de /led-fx.js, carregado sob demanda só no painel.
 const fxUrl = '/led-fx.js';
+const bgUrl = '/led-bg.js';
 let fxModule;
 let sceneKey = '';
 let shownScores = new Map();
@@ -293,7 +332,7 @@ function playerContent(game) {
   if (phase === 'final') return '<section class="card stack"><div class="eyebrow">Resultado final</div><h1>' + esc(game.title) + '</h1>'
     + (me ? '<p>Você fez <strong>' + me.score + ' pontos</strong>.</p>' : '') + scoreList(game.ranking) + '</section>';
   if (!me && game.mode === 'easy') {
-    return '<form class="card stack auth" id="join">' + logo() + '<span class="eyebrow center">Easy</span><h1 class="center">' + esc(game.title)
+    return '<form class="card stack auth" id="join">' + logo() + '<span class="pill mx-auto">' + modes.easy + '</span><h1 class="center">' + esc(game.title)
       + '</h1><label>Seu nome<input name="name" required maxlength="80" autocomplete="name"></label><button class="primary">Entrar na partida</button></form>';
   }
   if (!me) {
@@ -360,7 +399,7 @@ function setGame(id) {
 }
 
 async function refresh(force = false) {
-  if (loading || working || loggedOut) return;
+  if (loading || working || loggedOut) return true;
   loading = true;
   const startingMutation = mutation;
   try {
@@ -380,7 +419,16 @@ async function refresh(force = false) {
       failure = '';
       render();
     }
+    if (misses >= 2) connectionStatus(true);
+    misses = 0;
+    return true;
   } catch (error) {
+    if (error.network) {
+      misses++;
+      if (misses >= 2) connectionStatus(false);
+      if (!view) showFailure(error.message);
+      return false;
+    }
     if (error.status === 401 && role === 'led') {
       loggedOut = true;
       ledAuthChecked = false;
@@ -390,9 +438,23 @@ async function refresh(force = false) {
         await refresh(true);
       });
     } else showFailure(error.message);
+    return false;
   } finally {
     loading = false;
   }
+}
+
+// Ritmo da consulta ao servidor: 1 s com a partida em andamento (a pergunta precisa aparecer na hora),
+// 3 s antes de começar ou depois de encerrar, 5 s com a tela em segundo plano;
+// sem conexão, espera cada vez mais (2, 4, 8 s) para não congestionar uma rede já ruim.
+function nextDelay() {
+  if (document.hidden) return 5000;
+  if (misses) return Math.min(8000, 1000 * 2 ** Math.min(misses, 3));
+  return !view || ['setup', 'final'].includes(view.phase) ? 3000 : 1000;
+}
+
+function poll() {
+  refresh().finally(() => setTimeout(poll, nextDelay()));
 }
 
 async function playerMove(action, input) {
@@ -401,7 +463,19 @@ async function playerMove(action, input) {
   mutation++;
   const current = gameId;
   try {
-    const result = await api('game/' + encodeURIComponent(current) + '/' + action, input, token);
+    // Resposta é segura de reenviar (o servidor aceita o mesmo envio de novo): até 4 tentativas.
+    const attempts = action === 'answer' ? 4 : 1;
+    let result;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        result = await api('game/' + encodeURIComponent(current) + '/' + action, input, token);
+        break;
+      } catch (error) {
+        if (!error.network || attempt >= attempts) throw error;
+        inform('Enviando sua resposta…');
+        await new Promise(resolve => setTimeout(resolve, 700 * attempt));
+      }
+    }
     if (current !== gameId) return;
     if (result.token) {
       token = result.token;
@@ -453,8 +527,10 @@ function startAudience() {
       }
     }
   });
-  refresh(true);
-  setInterval(refresh, 950);
+  refresh(true).finally(() => setTimeout(poll, nextDelay()));
+  // Voltou para a tela (celular desbloqueado, aba reaberta): atualiza na hora.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  window.addEventListener('online', () => refresh(true));
   if (role === 'led') {
     setInterval(() => {
       if (!loggedOut && ['result','final'].includes(view?.scene) && view.ranking.length > (view.round?.outcome ? 4 : 7)) {
