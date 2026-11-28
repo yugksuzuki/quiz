@@ -1,0 +1,269 @@
+import { ASSETS } from './assets.generated.js';
+import {
+  RuleError, requireRule, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
+  resetPlayer, answer, snapshot,
+} from './game.js';
+
+const security = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+};
+const utf8 = new TextEncoder();
+const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const cookieName = role => 'quiz_' + role;
+const passwordKey = { admin: 'QUIZ_ADMIN_PASSWORD', led: 'QUIZ_LED_PASSWORD' };
+
+function json(data, status = 200, extra = {}) {
+  return Response.json(data, { status, headers: { ...security, 'Cache-Control': 'no-store', ...extra } });
+}
+
+function cookie(request, name) {
+  return (request.headers.get('cookie') || '').split(';').map(value => value.trim())
+    .find(value => value.startsWith(name + '='))?.slice(name.length + 1) || '';
+}
+
+async function hmacKey(env) {
+  requireRule(typeof env.QUIZ_SESSION_SECRET === 'string' && env.QUIZ_SESSION_SECRET.length >= 32,
+    'A proteção de acesso ainda não foi configurada.', 503);
+  return crypto.subtle.importKey('raw', utf8.encode(env.QUIZ_SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+async function signedIn(request, env, role) {
+  const [expiry, signature] = cookie(request, cookieName(role)).split('.');
+  if (!/^\d{13}$/.test(expiry || '') || Number(expiry) <= Date.now() || !/^[\da-f]{64}$/.test(signature || '')) return false;
+  const bytes = Uint8Array.from(signature.match(/../g), value => Number.parseInt(value, 16));
+  return crypto.subtle.verify('HMAC', await hmacKey(env), bytes, utf8.encode(role + ':' + expiry));
+}
+
+async function protect(request, env, role) {
+  requireRule(await signedIn(request, env, role), role === 'admin' ? 'Entre com a senha de administrador.' : 'Entre com a senha do painel.', 401);
+}
+
+async function signIn(request, env, input) {
+  const { role, password } = input;
+  requireRule(Object.hasOwn(passwordKey, role) && typeof password === 'string' && password.length <= 128, 'Informe uma senha válida.', 400);
+  const expected = env[passwordKey[role]];
+  requireRule(expected, 'A senha desta tela ainda não foi configurada.', 503);
+  const now = Date.now();
+  const client = role + ':' + (request.headers.get('CF-Connecting-IP') || 'local');
+  const limit = await env.DB.prepare(
+    'INSERT INTO login_limits (client, attempts, expires) VALUES (?, 1, ?) '
+    + 'ON CONFLICT(client) DO UPDATE SET attempts = CASE WHEN expires <= ? THEN 1 ELSE attempts + 1 END, '
+    + 'expires = CASE WHEN expires <= ? THEN excluded.expires ELSE expires END RETURNING attempts',
+  ).bind(client, now + 300_000, now, now).first();
+  requireRule(limit.attempts <= 8, 'Muitas tentativas. Aguarde cinco minutos e tente novamente.', 429);
+  const key = await hmacKey(env);
+  const expectedMac = await crypto.subtle.sign('HMAC', key, utf8.encode(expected));
+  requireRule(await crypto.subtle.verify('HMAC', key, expectedMac, utf8.encode(password)), 'Senha incorreta.', 401);
+  await env.DB.prepare('DELETE FROM login_limits WHERE client = ? OR expires <= ?').bind(client, now).run();
+  const expiry = now + 8 * 3600_000;
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, utf8.encode(role + ':' + expiry)));
+  const value = expiry + '.' + Array.from(signature, byte => byte.toString(16).padStart(2, '0')).join('');
+  return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request, role, value, 28_800) });
+}
+
+function sessionCookie(request, role, value, maxAge) {
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+  return cookieName(role) + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + secure;
+}
+
+async function body(request, limit = 150_000) {
+  requireRule(request.headers.get('content-type')?.split(';')[0] === 'application/json', 'Envie JSON.', 415);
+  const reader = request.body?.getReader();
+  requireRule(reader, 'Dados ausentes.', 400);
+  const decoder = new TextDecoder();
+  let value = '';
+  let size = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.length;
+      requireRule(size <= limit, 'O arquivo ou formulário é grande demais.', 413);
+      value += decoder.decode(chunk.value, { stream: true });
+    }
+    const payload = JSON.parse(value + decoder.decode());
+    requireRule(payload && typeof payload === 'object' && !Array.isArray(payload), 'Dados inválidos.', 400);
+    return payload;
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    if (error instanceof RuleError) throw error;
+    throw new RuleError('Dados inválidos.', 400);
+  }
+}
+
+async function requireGame(db, id) {
+  const row = idPattern.test(id) && await db.prepare('SELECT state, revision FROM games WHERE id = ?').bind(id).first();
+  requireRule(row, 'Partida não encontrada.', 404);
+  return { game: JSON.parse(row.state), revision: row.revision };
+}
+
+async function updateGame(db, id, change) {
+  // Compare-and-swap prevents parallel requests from replacing each other's answers or awarding points twice.
+  for (let attempt = 0; attempt < 22; attempt++) {
+    const { game, revision } = await requireGame(db, id);
+    const result = change(game);
+    const saved = await db.prepare('UPDATE games SET state = ?, revision = revision + 1 WHERE id = ? AND revision = ?')
+      .bind(JSON.stringify(game), id, revision).run();
+    if (saved.meta.changes === 1) return { game, result };
+    await new Promise(resolve => setTimeout(resolve, randomInt(12) + attempt * 2));
+  }
+  throw new RuleError('A partida está recebendo muitas respostas. Tente novamente.', 503);
+}
+
+function randomInt(length) {
+  const bound = 0x100000000 - (0x100000000 % length);
+  const buffer = new Uint32Array(1);
+  do crypto.getRandomValues(buffer); while (buffer[0] >= bound);
+  return buffer[0] % length;
+}
+
+async function bank(db) {
+  const { results } = await db.prepare('SELECT data FROM questions ORDER BY rowid').all();
+  return results.map(row => JSON.parse(row.data));
+}
+
+async function listGames(db) {
+  const { results } = await db.prepare(
+    "SELECT id, mode, created, json_extract(state,'$.title') as title, "
+    + "json_extract(state,'$.phase') as phase, json_array_length(json_extract(state,'$.teams')) as teams "
+    + 'FROM games ORDER BY created DESC LIMIT 100',
+  ).all();
+  return results;
+}
+
+async function current(db) {
+  return (await db.prepare('SELECT game_id FROM lobby WHERE singleton = 1').first())?.game_id || null;
+}
+
+async function selectGame(db, id) {
+  await db.prepare('INSERT INTO lobby (singleton, game_id) VALUES (1, ?) ON CONFLICT(singleton) DO UPDATE SET game_id = excluded.game_id').bind(id).run();
+}
+
+async function savePhoto(db, data) {
+  if (data === '') return '';
+  requireRule(typeof data === 'string' && data.length <= 135_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data),
+    'Selecione uma foto válida.', 400);
+  const bytes = atob(data.split(',')[1]);
+  requireRule(bytes.charCodeAt(0) === 255 && bytes.charCodeAt(1) === 216, 'Selecione uma foto válida.', 400);
+  const id = crypto.randomUUID();
+  await db.prepare('INSERT INTO photos (id, data) VALUES (?, ?)').bind(id, data.split(',')[1]).run();
+  return id;
+}
+
+async function api(request, env, parts) {
+  const db = env.DB;
+  requireRule(db, 'O armazenamento da partida ainda não está disponível.', 503);
+  const method = request.method;
+  const now = Date.now();
+  if (method === 'POST') {
+    const origin = request.headers.get('origin');
+    requireRule(!origin || origin === new URL(request.url).origin, 'Origem inválida.', 403);
+  }
+  const [route, id, action] = parts;
+  if (route === 'auth' && method === 'GET') {
+    requireRule(Object.hasOwn(passwordKey, id), 'Tela inválida.', 400);
+    await protect(request, env, id);
+    return json({ ok: true });
+  }
+  if (route === 'auth' && method === 'POST') {
+    const input = await body(request, 1024);
+    if (input.logout) {
+      requireRule(Object.hasOwn(passwordKey, input.role), 'Tela inválida.', 400);
+      return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(request, input.role, '', 0) });
+    }
+    return signIn(request, env, input);
+  }
+  if (route === 'current' && method === 'GET') return json({ id: await current(db) });
+  if (route === 'photo' && method === 'GET') {
+    const photo = idPattern.test(id) && await db.prepare('SELECT data FROM photos WHERE id = ?').bind(id).first();
+    requireRule(photo, 'Foto não encontrada.', 404);
+    return new Response(Uint8Array.from(atob(photo.data), byte => byte.charCodeAt(0)), {
+      headers: { ...security, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600' },
+    });
+  }
+  if (route === 'admin') {
+    await protect(request, env, 'admin');
+    if (!id && method === 'GET') return json({ games: await listGames(db), questions: await bank(db), current: await current(db) });
+    if (id === 'games' && method === 'POST') {
+      const game = newGame(await body(request), now);
+      await db.prepare('INSERT INTO games (id, mode, created, state) VALUES (?, ?, ?, ?)')
+        .bind(game.id, game.mode, now, JSON.stringify(game)).run();
+      return json({ id: game.id });
+    }
+    if (id === 'questions' && method === 'POST') {
+      const input = await body(request);
+      if (input.remove) {
+        await db.prepare('DELETE FROM questions WHERE id = ?').bind(String(input.remove)).run();
+      } else {
+        const question = makeQuestion(input);
+        await db.prepare('INSERT INTO questions (id, data) VALUES (?, ?)').bind(question.id, JSON.stringify(question)).run();
+      }
+      return json({ questions: await bank(db) });
+    }
+    if (method === 'GET') return json(snapshot((await requireGame(db, id)).game, 'admin', '', Date.now()));
+    if (method === 'POST') {
+      const input = await body(request);
+      if (input.action === 'select') {
+        await requireGame(db, id);
+        await selectGame(db, id);
+        return json({ current: id });
+      }
+      const source = input.action === 'import' ? (await requireGame(db, input.source)).game : null;
+      const questions = ['start', 'release'].includes(input.action) ? await bank(db) : [];
+      if (['addPlayer', 'editPlayer'].includes(input.action) && input.photo !== undefined) {
+        input.photoId = await savePhoto(db, input.photo);
+      }
+      const { game } = await updateGame(db, id, currentGame => {
+        if (source) return adoptTeams(currentGame, source);
+        if (input.action === 'resetPlayer') return resetPlayer(currentGame, input.id);
+        return control(currentGame, input, questions, Date.now(), randomInt);
+      });
+      if (input.action === 'start') await selectGame(db, id);
+      return json(snapshot(game, 'admin', '', Date.now()));
+    }
+  }
+  if (route === 'game') {
+    const token = request.headers.get('X-Quiz-Player') || '';
+    if (method === 'GET') {
+      const role = action === 'led' ? 'led' : 'player';
+      if (role === 'led') await protect(request, env, 'led');
+      return json(snapshot((await requireGame(db, id)).game, role, token, Date.now()));
+    }
+    if (method === 'POST') {
+      const input = await body(request, 4096);
+      if (action === 'join' || action === 'claim') {
+        const { game, result } = await updateGame(db, id, currentGame =>
+          action === 'join' ? joinEasy(currentGame, input) : claimPlayer(currentGame, input.player));
+        return json({ token: result, view: snapshot(game, 'player', result, Date.now()) });
+      }
+      if (action === 'answer') {
+        const { game } = await updateGame(db, id, currentGame => answer(currentGame, token, input, now));
+        return json(snapshot(game, 'player', token, Date.now()));
+      }
+    }
+  }
+  throw new RuleError('Endereço não encontrado.', 404);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      const { pathname } = new URL(request.url);
+      if (pathname.startsWith('/api/')) return await api(request, env, pathname.slice(5).split('/'));
+      if (!['GET', 'HEAD'].includes(request.method)) throw new RuleError('Método indisponível.', 405);
+      const asset = Object.hasOwn(ASSETS, pathname) ? ASSETS[pathname]
+        : /^\/(?:admin|led|jogador)?\/?$/.test(pathname) ? ASSETS['/index.html'] : null;
+      requireRule(asset, 'Página não encontrada.', 404);
+      const data = asset.base64 ? Uint8Array.from(atob(asset.data), char => char.charCodeAt(0)) : asset.data;
+      return new Response(request.method === 'HEAD' ? null : data, {
+        headers: { ...security, 'Content-Type': asset.mime, 'Cache-Control': 'no-cache' },
+      });
+    } catch (error) {
+      if (error instanceof RuleError) return json({ error: error.message }, error.status);
+      console.error(error.message);
+      return json({ error: 'Não foi possível acessar a partida. Tente novamente.' }, 500);
+    }
+  },
+};

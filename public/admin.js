@@ -1,0 +1,348 @@
+import { app, api, esc, inform, logo, topbar, loginPage, modes, phases, scenes, avatar, teamName, address, timer, updateTimers, options, scoreList, timeText, qr, stableKey } from './ui.js';
+
+let metadata;
+let game;
+let tab = 'setup';
+let editing = '';
+let selectedQuestion = '';
+let selectedPair;
+let polling = false;
+let busy = false;
+let mutation = 0;
+let poller;
+
+const query = () => new URLSearchParams(location.search).get('partida') || '';
+const encode = encodeURIComponent;
+const is = (phase, ...allowed) => allowed.includes(phase);
+const button = (label, action, style = '', value = '') => '<button type="button" data-action="' + action
+  + '" data-value="' + esc(value) + '" class="' + style + '">' + label + '</button>';
+
+function teamOptions(current, blank = 'Sem equipe') {
+  return '<option value="">' + blank + '</option>' + game.teams.map(team => '<option value="' + team.id + '"' + (current === team.id ? ' selected' : '') + '>' + esc(team.name) + '</option>').join('');
+}
+
+function questionFields() {
+  return '<div class="fields"><label class="span">Pergunta<input name="prompt" maxlength="180" required></label>'
+    + ['A','B','C','D'].map((letter, index) => '<label>Alternativa ' + letter + (index >= 2 ? ' (opcional)' : '') + '<input name="opt' + index + '" maxlength="95"' + (index < 2 ? ' required' : '') + '></label>').join('')
+    + '<label class="span">Alternativa correta<select name="correct" required><option value="">Selecione o gabarito</option>'
+    + ['A','B','C','D'].map((letter,index) => '<option value="' + index + '">' + letter + '</option>').join('') + '</select></label></div>';
+}
+
+function questionList(questions, action) {
+  return questions.length ? '<ul class="list">' + questions.map(question => '<li class="list-item"><div class="seg"><strong>' + esc(question.prompt)
+    + '</strong><span class="muted">Gabarito · ' + esc(question.options[question.correct]) + '</span></div>'
+    + button('Excluir', action, 'small danger', question.id) + '</li>').join('') + '</ul>' : '<p class="muted">Nenhuma pergunta cadastrada.</p>';
+}
+
+function questionBank() {
+  return '<section class="card stack"><div><h2>Banco de perguntas</h2><p class="muted">Usado no Padrão Live, Easy e Duelo 1x1.</p></div>'
+    + '<form class="stack" data-form="bank">' + questionFields() + '<div>' + button('Cadastrar pergunta', 'submit', 'primary') + '</div></form>'
+    + '<hr class="rule">' + questionList(metadata.questions, 'deleteBank') + '</section>';
+}
+
+function dashboard() {
+  const games = metadata.games.map(item => '<a class="card game-card" href="/admin?partida=' + item.id + '"><span class="pill">'
+    + modes[item.mode] + '</span><h3>' + esc(item.title) + '</h3><span class="muted">' + phases[item.phase] + (metadata.current === item.id ? ' · Selecionada' : '') + '</span></a>').join('');
+  return '<div class="row between title-row"><div><div class="eyebrow">Administração</div><h1>Partidas</h1></div></div>'
+    + '<div class="dashboard"><div class="stack"><section class="card stack"><h2>Nova partida</h2><form class="stack" data-form="create"><div class="fields">'
+    + '<label>Nome da partida<input name="title" maxlength="80" placeholder="Ex. Quiz de sábado"></label><label>Modo de jogo<select name="mode">'
+    + Object.entries(modes).map(([id,label]) => '<option value="' + id + '">' + label + '</option>').join('')
+    + '</select></label></div><div>' + button('Criar partida', 'submit', 'primary') + '</div></form></section>'
+    + '<section class="stack"><h2>Partidas salvas</h2>' + (games ? '<div class="game-list">' + games + '</div>' : '<p class="muted">Crie a primeira partida para começar.</p>') + '</section></div>'
+    + questionBank() + '</div>';
+}
+
+function setupConfig() {
+  return '<section class="card stack"><h2>Configuração</h2><form class="stack" data-form="configure"><div class="fields"><label class="span">Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label>'
+    + (['duel','custom'].includes(game.mode) ? '<label>Tempo por pergunta (segundos)<input type="number" name="duration" min="1" max="300" required value="' + game.duration + '"></label>' : '')
+    + (game.mode === 'custom' ? '<label>Quantidade de perguntas<input type="number" name="count" min="1" max="200" required value="' + (game.count || 1) + '"></label>' : '')
+    + (is(game.mode, 'live', 'custom') ? '<label>Classificação<select name="rankedBy"><option value="players">Individual</option><option value="teams"' + (game.rankedBy === 'teams' ? ' selected' : '') + '>Por equipes</option></select></label>' : '')
+    + '</div><div>' + button('Salvar configuração', 'submit') + '</div></form></section>';
+}
+
+function importTeams() {
+  const sources = metadata.games.filter(item => item.id !== game.id && item.teams);
+  const last = sources.find(item => item.mode === 'live' && item.phase !== 'setup');
+  if (!sources.length) return '';
+  return '<form class="stack" data-form="import"><label>Equipes de outra partida<select name="source">'
+    + sources.map(item => '<option value="' + item.id + '">' + esc(item.title) + ' · ' + modes[item.mode] + '</option>').join('')
+    + '</select></label><div class="row">' + button('Reutilizar equipes', 'submit', 'small')
+    + (game.mode === 'duel' && last ? button('Usar equipes do último Padrão Live', 'importLast', 'small', last.id) : '')
+    + '</div></form><hr class="rule">';
+}
+
+function rosterEditor() {
+  if (game.mode === 'easy') return '';
+  const person = game.roster.find(person => person.id === editing);
+  const forms = '<section class="card stack"><h2>Equipes</h2>' + importTeams() + '<form class="stack" data-form="addTeam"><label>Nome da equipe<input required name="name" maxlength="48"></label>'
+    + '<div>' + button('Adicionar equipe', 'submit') + '</div></form>'
+    + (game.teams.length ? '<div class="row">' + game.teams.map(team => '<span class="pill">' + esc(team.name) + '</span>').join('') + '</div>' : '') + '</section>'
+    + '<section class="card stack"><div class="row between"><h2>Jogadores</h2><span class="pill">' + game.roster.length + (game.mode === 'live' ? ' / 20' : '') + '</span></div>'
+    + '<form class="stack" data-form="' + (person ? 'editPlayer' : 'addPlayer') + '"><div class="fields"><label>Nome<input name="name" required maxlength="80" value="' + esc(person?.name) + '"></label>'
+    + '<label>Equipe<select name="team">' + teamOptions(person?.team) + '</select></label><label class="span">Foto opcional<input type="file" name="photo" accept="image/*"></label></div>'
+    + '<div class="row">' + button(person ? 'Salvar jogador' : 'Adicionar jogador', 'submit') + (person ? button('Cancelar', 'cancelEdit') : '') + '</div></form>';
+  const list = game.roster.map(person => '<li class="list-item">' + avatar(person) + '<div class="seg"><strong>' + esc(person.name)
+    + '</strong><span class="muted">' + esc(teamName(game, person.team) || 'Sem equipe') + '</span></div>' + button('Editar', 'edit', 'small', person.id)
+    + button('Remover', 'removePlayer', 'small danger', person.id) + '</li>').join('');
+  return forms + (list ? '<ul class="list">' + list + '</ul>' : '') + '</section>';
+}
+
+function setupMain() {
+  return '<div class="stack">' + setupConfig() + rosterEditor() + (game.mode === 'custom'
+    ? '<section class="card stack"><h2>Perguntas da partida</h2><form class="stack" data-form="addCustom">' + questionFields()
+      + '<div>' + button('Adicionar pergunta', 'submit') + '</div></form><hr class="rule">' + questionList(game.custom, 'removeCustom') + '</section>'
+    : '') + '</div>';
+}
+
+function linksCard() {
+  return '<aside class="stack"><section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
+    + '<a class="button small" target="_blank" rel="noopener" href="' + address('jogador',game.id) + '">Abrir jogador</a>' + button('Copiar link dos jogadores', 'copy', 'small') + '</div>'
+    + (metadata.current === game.id ? '<span class="pill green">Partida selecionada para acesso direto</span>' : '<p class="muted">Selecione esta partida para quem entra pelo endereço principal.</p>' + button('Selecionar para jogadores', 'select'))
+    + (game.mode === 'easy' ? '<hr class="rule"><div class="qr-box">' + qr(game.id) + '<b>QR Code da partida</b></div>' : '')
+    + '</section>'
+    + (tab === 'setup' && game.phase === 'setup' ? '<section class="card stack"><h2>Controle ao vivo</h2><p class="muted">Ao iniciar, a apresentação aparece no LED.</p>'
+      + button('Iniciar quiz', 'start', 'primary') + '</section>' : '')
+    + '</aside>';
+}
+
+function drawForm() {
+  if (game.mode !== 'duel' || !is(game.phase, 'intro', 'ready')) return '';
+  const pair = selectedPair || game.pair;
+  return '<form class="stack" data-form="draw"><div class="fields"><label>Equipe A<select name="teamA" required>' + teamOptions(pair[0], 'Selecione')
+    + '</select></label><label>Equipe B<select name="teamB" required>' + teamOptions(pair[1], 'Selecione') + '</select></label></div>'
+    + '<div>' + button('Sortear jogadores', 'submit', 'primary') + '</div></form>';
+}
+
+function releaseForm() {
+  if (!(game.mode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready'))) return '';
+  const available = metadata.questions.filter(question => !game.used.includes(question.id));
+  return '<form class="stack" data-form="release">' + (game.mode !== 'custom' && available.length
+    ? '<label>Pergunta do banco<select name="question"><option value="">Próxima disponível</option>'
+      + available.map(question => '<option value="' + question.id + '"' + (selectedQuestion === question.id ? ' selected' : '') + '>' + esc(question.prompt) + '</option>').join('')
+      + '</select></label>' : '') + '<div>' + button('Liberar pergunta', 'submit', 'primary') + '</div></form>';
+}
+
+function liveMain() {
+  if (game.phase === 'setup') return '<section class="card stack"><h2>Pronto para começar?</h2><p class="muted">Finalize a preparação e libere a apresentação no LED.</p><div>'
+    + button('Iniciar quiz', 'start', 'primary') + '</div></section>';
+  const round = game.round;
+  const drawn = game.drawn.map(id => game.roster.find(person => person.id === id)).filter(Boolean);
+  const controls = [game.scene === 'neutral' ? button('Voltar à cena da rodada', 'restore') : button('Exibir tela neutra', 'neutral')];
+  if (game.phase === 'closed') controls.unshift(button('Liberar resultado', 'reveal', 'primary'));
+  if (game.phase === 'revealed' && (game.mode !== 'custom' || game.roundNumber < game.count)) {
+    controls.unshift(button(game.mode === 'duel' ? 'Preparar próximo duelo' : 'Preparar próxima pergunta', 'next', 'primary'));
+  }
+  if (game.phase !== 'final') controls.push(button('Encerrar partida', 'end', 'danger'));
+  const statuses = new Map(round?.progress?.map(item => [item.id,item.elapsed]));
+  const roster = game.roster.map(person => {
+    const elapsed = statuses.get(person.id);
+    const progress = elapsed != null ? game.mode === 'duel' ? timeText(elapsed) : 'Respondeu'
+      : statuses.has(person.id) ? game.phase === 'open' ? 'Aguardando' : 'Sem resposta' : person.claimed ? 'Perfil em uso' : 'Perfil livre';
+    return '<li class="list-item">' + avatar(person) + '<div class="seg"><strong>' + esc(person.name) + '</strong><span class="muted">' + esc(teamName(game,person.team) || progress)
+      + (person.team ? ' · ' + esc(progress) : '') + '</span></div>'
+      + (person.claimed && game.mode !== 'easy' && game.phase !== 'final' ? button('Liberar perfil', 'resetPlayer', 'small', person.id) : '') + '</li>';
+  }).join('');
+  return '<div class="stack"><section class="card stack"><div class="row between"><h2>Controle ao vivo</h2><span class="pill">' + phases[game.phase] + '</span></div>'
+    + '<p class="muted">No LED · ' + scenes[game.scene] + '</p>' + drawForm()
+    + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
+    + releaseForm() + '<div class="row">' + controls.join('') + '</div></section>'
+    + (round ? '<section class="card stack"><div class="row between"><span class="eyebrow">Rodada ' + game.roundNumber + '</span><span class="pill">'
+      + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
+      + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
+    + (game.ranking.length ? '<section class="card stack"><h2>Placar</h2>' + scoreList(game.ranking) + '</section>' : '')
+    + (roster ? '<section class="card stack"><h2>Jogadores</h2><ul class="list">' + roster + '</ul></section>' : '') + '</div>';
+}
+
+function render() {
+  app.innerHTML = topbar('<a class="button small" href="/admin">Partidas</a>' + button('Sair', 'logout', 'small'))
+    + '<main class="wrap">' + (game
+      ? '<div class="row between title-row"><div><div class="eyebrow">' + modes[game.mode] + '</div><h1>' + esc(game.title) + '</h1></div><span class="pill rose">' + phases[game.phase] + '</span></div>'
+        + '<div class="tabs" role="tablist" aria-label="Área administrativa">'
+        + (game.phase === 'setup' ? '<button role="tab" data-action="setup" aria-selected="' + (tab === 'setup') + '">Preparação</button>' : '')
+        + '<button role="tab" data-action="live" aria-selected="' + (tab === 'live') + '">Controle ao vivo</button>'
+        + '<button role="tab" data-action="bankTab" aria-selected="' + (tab === 'bankTab') + '">Banco de perguntas</button></div>'
+        + '<div class="dashboard">' + (tab === 'setup' ? setupMain() : tab === 'bankTab' ? questionBank() : liveMain()) + linksCard() + '</div>'
+      : dashboard()) + '</main>';
+  updateTimers();
+}
+
+async function load(id = query()) {
+  try {
+    metadata = await api('admin');
+    game = id ? await api('admin/' + encode(id)) : null;
+    tab = !game || game.phase === 'setup' ? 'setup' : 'live';
+    render();
+    clearInterval(poller);
+    if (game) poller = setInterval(poll, 1100);
+  } catch (error) {
+    if (error.status === 401) {
+      clearInterval(poller);
+      loginPage('admin', id, load);
+      return;
+    }
+    app.innerHTML = topbar() + '<main class="wrap"><p>' + esc(error.message) + '</p><a href="/admin" class="button">Voltar às partidas</a></main>';
+  }
+}
+
+async function poll() {
+  if (polling || busy || !game || game.phase === 'setup') return;
+  polling = true;
+  const startingMutation = mutation;
+  try {
+    const update = await api('admin/' + game.id);
+    if (!busy && startingMutation === mutation && stableKey(update) !== stableKey(game)) {
+      game = update;
+      if (tab === 'live') render();
+    }
+  } catch (error) {
+    if (error.status === 401) await load();
+  } finally {
+    polling = false;
+  }
+}
+
+function inputQuestion(data) {
+  const correct = Number(data.get('correct'));
+  const raw = [0,1,2,3].map(index => String(data.get('opt' + index) || '').trim());
+  if (!raw[correct] || !data.get('correct')) throw new Error('O gabarito deve indicar uma alternativa preenchida.');
+  return { prompt:data.get('prompt'), options:raw.filter(Boolean), correct:raw.slice(0,correct).filter(Boolean).length };
+}
+
+async function photoData(file) {
+  if (!file?.size) return undefined;
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error('Selecione uma imagem válida.'); });
+  const scale = Math.min(1, 384 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#141d32';
+  context.fillRect(0,0,canvas.width,canvas.height);
+  context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg', .75);
+}
+
+async function send(action, payload = {}) {
+  mutation++;
+  busy = true;
+  try {
+    const result = await api('admin/' + game.id, { ...payload, action });
+    if (action === 'select' || action === 'start') metadata.current = game.id;
+    if (action !== 'select') game = result;
+    if (action === 'start') tab = 'live';
+    if (action === 'draw') selectedPair = game.pair;
+    return true;
+  } catch (error) {
+    inform(error.message, true);
+    return false;
+  } finally {
+    busy = false;
+  }
+}
+
+async function handleForm(event) {
+  const form = event.target.closest('[data-form]');
+  if (!form) return;
+  event.preventDefault();
+  if (busy) return;
+  busy = true;
+  const action = form.dataset.form;
+  const data = new FormData(form);
+  const input = Object.fromEntries(data);
+  const submit = form.querySelector('[data-action=submit]');
+  submit.disabled = true;
+  try {
+    if (action === 'create') {
+      const result = await api('admin/games', input);
+      location.assign('/admin?partida=' + result.id);
+      return;
+    }
+    if (action === 'bank') {
+      const result = await api('admin/questions', inputQuestion(data));
+      metadata.questions = result.questions;
+    } else {
+      let payload = input;
+      if (action === 'configure') payload = { ...input, duration:Number(input.duration), count:Number(input.count) };
+      if (action === 'addCustom') payload = inputQuestion(data);
+      if (action === 'addPlayer' || action === 'editPlayer') {
+        payload = { name:input.name, team:input.team, photo:await photoData(input.photo), id:editing };
+      }
+      if (action === 'import' && game.roster.length && !confirm('Substituir os jogadores e equipes desta partida?')) return;
+      if (!await send(action, payload)) return;
+    }
+    editing = '';
+    render();
+    if (['configure','bank','addTeam','addPlayer','editPlayer','addCustom','import'].includes(action)) inform('Alterações salvas.');
+  } catch (error) {
+    inform(error.message, true);
+  } finally {
+    busy = false;
+    submit.disabled = false;
+  }
+}
+
+async function handleClick(event) {
+  const target = event.target.closest('[data-action]');
+  if (!target || busy) return;
+  const { action, value } = target.dataset;
+  if (action === 'submit') {
+    target.closest('form').requestSubmit();
+    return;
+  }
+  if (['setup','live','bankTab'].includes(action)) {
+    tab = action;
+    render();
+    return;
+  }
+  if (action === 'edit' || action === 'cancelEdit') {
+    editing = action === 'edit' ? value : '';
+    render();
+    if (editing) app.querySelector('[data-form=editPlayer] input').focus();
+    return;
+  }
+  if (action === 'copy') {
+    try {
+      await navigator.clipboard.writeText(address('jogador', game.id));
+      inform('Link copiado.');
+    } catch {
+      inform('Abra a tela do jogador e copie o endereço.');
+    }
+    return;
+  }
+  if (action === 'end' && !confirm('Encerrar a partida e mostrar o placar final?')) return;
+  if (action === 'importLast' && game.roster.length && !confirm('Substituir os jogadores e equipes desta partida?')) return;
+  if (['removePlayer','deleteBank','removeCustom'].includes(action) && !confirm('Confirma a exclusão?')) return;
+  if (action === 'resetPlayer' && !confirm('Liberar este perfil para acesso em outro dispositivo?')) return;
+  target.disabled = true;
+  try {
+    if (action === 'logout') {
+      await api('auth', { role:'admin', logout:true });
+      location.assign('/admin');
+      return;
+    }
+    if (action === 'deleteBank') {
+      metadata.questions = (await api('admin/questions', { remove:value })).questions;
+    } else if (!await send(action === 'importLast' ? 'import' : action, { id:value, source:value })) {
+      return;
+    }
+    render();
+  } catch (error) {
+    inform(error.message, true);
+  } finally {
+    target.disabled = false;
+  }
+}
+
+export function startAdmin() {
+  app.addEventListener('submit', handleForm);
+  app.addEventListener('click', handleClick);
+  app.addEventListener('change', event => {
+    if (event.target.name === 'question') selectedQuestion = event.target.value;
+    if (['teamA','teamB'].includes(event.target.name)) {
+      const form = event.target.form;
+      selectedPair = [form.elements.teamA.value,form.elements.teamB.value];
+    }
+  });
+  load();
+}
