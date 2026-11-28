@@ -46,7 +46,7 @@ async function signIn(request, env, input) {
   const expected = env[passwordKey[role]];
   requireRule(expected, 'A senha desta tela ainda não foi configurada.', 503);
   const now = Date.now();
-  const client = role + ':' + (request.headers.get('CF-Connecting-IP') || 'local');
+  const client = role + ':' + (request.headers.get('CF-Connecting-IP') || request.headers.get('x-real-ip') || 'local');
   const limit = await env.DB.prepare(
     'INSERT INTO login_limits (client, attempts, expires) VALUES (?, 1, ?) '
     + 'ON CONFLICT(client) DO UPDATE SET attempts = CASE WHEN expires <= ? THEN 1 ELSE attempts + 1 END, '
