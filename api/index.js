@@ -5,14 +5,27 @@ import { d1 } from '../vercel/d1.js';
 import { SCHEMA } from '../vercel/schema.generated.js';
 
 let ready;
+let failure = '';
+
+// A integração do Turso pode criar as variáveis com prefixo (ex.: QUIZ_TURSO_DATABASE_URL).
+function setting(name) {
+  if (process.env[name]) return process.env[name];
+  const key = Object.keys(process.env).find(key => key.endsWith('_' + name) && process.env[key]);
+  return key ? process.env[key] : '';
+}
 
 function database() {
   ready ??= (async () => {
-    const url = process.env.TURSO_DATABASE_URL;
-    if (!url) throw new Error('TURSO_DATABASE_URL não configurada.');
-    const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+    const url = setting('TURSO_DATABASE_URL') || setting('LIBSQL_URL');
+    if (!url) {
+      failure = 'missing-url';
+      throw new Error('TURSO_DATABASE_URL não configurada.');
+    }
+    failure = 'connection';
+    const client = createClient({ url, authToken: setting('TURSO_AUTH_TOKEN') || setting('LIBSQL_AUTH_TOKEN') || undefined });
     // Cria as tabelas na primeira execução; as instruções usam IF NOT EXISTS.
     await client.batch(SCHEMA, 'write');
+    failure = '';
     return d1(client);
   })().catch(error => {
     ready = undefined;
@@ -36,12 +49,25 @@ function originalRequest(request) {
 
 async function handle(request) {
   let DB;
+  let detail = '';
   try {
     DB = await database();
   } catch (error) {
-    console.error(error.message);
+    detail = error.message;
+    console.error('Banco indisponível:', error.message);
   }
-  return worker.fetch(originalRequest(request), {
+  const target = originalRequest(request);
+  if (new URL(target.url).pathname === '/api/health') {
+    // Diagnóstico sem segredos: diz só o que falta configurar.
+    const status = DB ? 'ok' : failure === 'missing-url' ? 'TURSO_DATABASE_URL ausente'
+      : /401|403|unauthori[sz]ed|forbidden|token/i.test(detail) ? 'token do Turso recusado' : 'falha ao conectar ao Turso';
+    return Response.json({
+      database: status,
+      admin: Boolean(process.env.QUIZ_ADMIN_PASSWORD), led: Boolean(process.env.QUIZ_LED_PASSWORD),
+      sessionSecret: (process.env.QUIZ_SESSION_SECRET || '').length >= 32,
+    }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+  return worker.fetch(target, {
     DB,
     QUIZ_ADMIN_PASSWORD: process.env.QUIZ_ADMIN_PASSWORD,
     QUIZ_LED_PASSWORD: process.env.QUIZ_LED_PASSWORD,

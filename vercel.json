@@ -5,6 +5,7 @@
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist/vercel",
   "rewrites": [
+    { "source": "/", "destination": "/api?__path=/" },
     { "source": "/:path*", "destination": "/api?__path=/:path*" }
   ]
 }
