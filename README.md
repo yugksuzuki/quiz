@@ -12,7 +12,7 @@ Game quiz ao vivo com três telas sincronizadas e quatro modos de jogo. A admini
 
 ## Modos de jogo
 
-- **Padrão Live** usa o banco de perguntas e aceita até 20 jogadores cadastrados.
+- **Padrão Live** usa o banco de perguntas e aceita até 20 jogadores cadastrados, com no máximo 10 por equipe.
 - **Customizado** usa perguntas, duração e quantidade configuradas pelo administrador.
 - **Easy** usa o banco de perguntas e recebe jogadores por QR Code e nome.
 - **Duelo 1x1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Vence quem acertar em menos tempo.

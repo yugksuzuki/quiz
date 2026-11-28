@@ -6,6 +6,11 @@ export const MODES = {
 };
 
 export const TIME_STEP = 100;
+export const TEAM_LIMIT = 10;
+
+function teamSize(game, teamId, except = '') {
+  return game.players.filter(person => person.team === teamId && person.id !== except).length;
+}
 
 export class RuleError extends Error {
   constructor(message, status = 409) {
@@ -55,6 +60,8 @@ export function adoptTeams(game, source) {
   game.players = source.players.filter(person => mapping.has(person.team))
     .map(person => player(person.name, mapping.get(person.team), person.photo));
   requireRule(game.mode !== 'live' || game.players.length <= 20, 'O Padrão Live aceita até 20 jogadores.');
+  requireRule(game.mode !== 'live' || game.teams.every(team => teamSize(game, team.id) <= TEAM_LIMIT),
+    'No Padrão Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
   game.pair = [];
   game.drawn = [];
   game.cycles = {};
@@ -107,6 +114,8 @@ function operateSetup(game, action, body) {
     requireRule(game.mode !== 'easy', 'No Easy, os jogadores entram pelo QR Code.');
     requireRule(name, 'Informe o nome do jogador.', 400);
     requireRule(!body.team || game.teams.some(team => team.id === body.team), 'Selecione uma equipe válida.', 400);
+    requireRule(game.mode !== 'live' || !body.team || teamSize(game, body.team, body.id) < TEAM_LIMIT,
+      'No Padrão Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
     if (action === 'editPlayer') {
       const person = game.players.find(person => person.id === body.id);
       requireRule(person, 'Jogador não encontrado.', 404);
@@ -312,7 +321,7 @@ export function snapshot(game, role, token, now) {
   const showResult = phase === 'revealed';
   const scene = game.neutral ? 'neutral' : ({ setup: 'neutral', intro: 'intro', draw: 'draw', open: 'question',
     closed: 'question', revealed: 'result', ready: 'standby', final: 'final' })[phase];
-  const showRoster = admin || (role === 'led' && phase === 'intro') || (role === 'player' && !me && mode !== 'easy');
+  const showRoster = admin || role === 'led' || (role === 'player' && !me && mode !== 'easy');
   const roster = (showRoster ? game.players : game.players.filter(person => drawn.includes(person.id))).map(visiblePlayer);
   const view = {
     id, title, mode, roundNumber, phase, scene, teams, rankedBy, roster, drawn, drawAt,
@@ -328,6 +337,11 @@ export function snapshot(game, role, token, now) {
       correct: showResult ? correct : null, outcome: showResult ? round.outcome : undefined,
       total: round.eligible.length, answered: Object.keys(round.answers).length,
       progress: admin ? round.eligible.map(id => ({ id, elapsed: round.answers[id]?.elapsed ?? null })) : undefined,
+      // Painel: quem já respondeu (sem revelar a alternativa) e, após a liberação, quem acertou.
+      status: role === 'led' || admin ? round.eligible.map(id => ({
+        id, answered: Object.hasOwn(round.answers, id),
+        correct: showResult ? round.answers[id]?.choice === correct : null,
+      })) : undefined,
     };
   }
   if (admin) Object.assign(view, {

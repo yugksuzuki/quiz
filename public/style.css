@@ -1,4 +1,8 @@
-:root { color-scheme: dark; --bg:#080b15; --panel:#101629; --line:#28344d; --ink:#f4f7ff; --muted:#a4b1cc; --cyan:#48e2fd; --rose:#fb58d3; --green:#4aedaa; --red:#ff8095; --font: "Inter", "Segoe UI", system-ui, sans-serif; }
+@font-face { font-family:"Outfit"; font-style:normal; font-weight:400; font-display:swap; src:url("/fonts/outfit-400.woff2") format("woff2"); }
+@font-face { font-family:"Outfit"; font-style:normal; font-weight:600; font-display:swap; src:url("/fonts/outfit-600.woff2") format("woff2"); }
+@font-face { font-family:"Outfit"; font-style:normal; font-weight:800; font-display:swap; src:url("/fonts/outfit-800.woff2") format("woff2"); }
+@font-face { font-family:"Anton"; font-style:normal; font-weight:400; font-display:swap; src:url("/fonts/anton-400.woff2") format("woff2"); }
+:root { color-scheme: dark; --bg:#080b15; --panel:#101629; --line:#28344d; --ink:#f4f7ff; --muted:#a4b1cc; --cyan:#48e2fd; --rose:#fb58d3; --green:#4aedaa; --red:#ff8095; --font: "Outfit", "Segoe UI", system-ui, sans-serif; }
 * { box-sizing:border-box; }
 body { margin:0; min-height:100vh; color:var(--ink); font:16px/1.5 var(--font); background:radial-gradient(ellipse at 90% 0%,#1d1534 0%,transparent 47%),var(--bg); }
 h1,h2,h3,p { margin:0; overflow-wrap:anywhere; }
@@ -153,3 +157,20 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 @media(max-width:800px) { .hero { min-height:0; } .hero-copy h1 { font-size:clamp(2.65rem,10vw,5rem); } .dashboard { grid-template-columns:1fr; } }
 @media(max-width:580px) { .wrap { width:calc(100% - 1.5rem); } .hero { grid-template-columns:1fr; } .hero-art { min-height:190px; padding:1rem; } .hero-art img { width:155px; } .entries,.fields,.answer-grid { grid-template-columns:1fr; } .topbar { padding:.65rem; min-height:58px; } .wordmark { gap:.35rem; font-size:.86rem; } .wordmark img { width:34px; height:34px; } .nav { gap:.25rem; } .nav .button,.nav button { min-height:35px; font-size:.8rem; padding:.45rem .55rem; } .led-wrap { padding:.35rem; } .option { min-height:60px; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:0s!important; transition-duration:0s!important; } }
+
+/* Telão por equipes: o restante do layout está em classes do Tailwind (app.js). */
+.stage-center .bolt { position:absolute; inset:0 auto 0 50%; width:3cqw; height:100%; transform:translateX(-50%); overflow:visible; }
+.bolt path { fill:none; stroke:#d6e2ff; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; opacity:.8; filter:drop-shadow(0 0 6px #a95bf2); }
+.timer-ring { --left:1; position:relative; display:grid; place-items:center; align-content:center; width:9.5cqw; aspect-ratio:1; border-radius:50%; background:conic-gradient(var(--cyan) calc(var(--left) * 360deg),#293550 0); }
+.timer-ring::before { content:""; position:absolute; inset:.6cqw; border-radius:50%; background:#0b1124; }
+.timer-ring > * { position:relative; }
+.timer-ring b { font-family:"Anton","Impact",sans-serif; font-weight:400; font-size:3.6cqw; line-height:1; font-variant-numeric:tabular-nums; }
+.timer-ring span { font-size:1.1cqw; font-weight:600; color:var(--muted); }
+.timer-ring.urgent { background:conic-gradient(var(--red) calc(var(--left) * 360deg),#293550 0); }
+.timer-ring.urgent b { color:var(--red); }
+.timer-ring.closed { --left:0; }
+.fx-canvas { position:absolute; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; }
+/* Tablet: identificação "jogador - Equipe" no rodapé */
+.player-foot { display:flex; align-items:center; gap:.75rem; padding:.7rem .9rem; border:1px solid var(--line); border-radius:12px; background:#0c1425; }
+.player-foot > span:not(.pill) { flex:1; min-width:0; font-size:1.05rem; overflow-wrap:anywhere; }
+.player-foot .pill { margin-left:auto; }

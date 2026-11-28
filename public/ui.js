@@ -101,6 +101,13 @@ export function updateTimers() {
     value.classList.toggle('urgent', left <= 5000);
     if (!left) document.querySelectorAll('button[data-choice]').forEach(button => { button.disabled = true; });
   }
+  for (const node of document.querySelectorAll('.timer-ring[data-deadline]')) {
+    const total = Number(node.dataset.deadline) - Number(node.dataset.start);
+    const left = Math.max(0, Math.min(total, Number(node.dataset.deadline) - Date.now() - skew));
+    node.style.setProperty('--left', String(total ? left / total : 0));
+    node.querySelector('b').textContent = String(Math.ceil(left / 1000));
+    node.classList.toggle('urgent', left <= 5000);
+  }
 }
 
 export function options(round, interact = false) {

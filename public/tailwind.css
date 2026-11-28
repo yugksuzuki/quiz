@@ -1,0 +1,24 @@
+/* Tailwind v4 sem preflight: o reset do style.css continua valendo nas telas antigas. */
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+@source "./app.js";
+@source "./ui.js";
+@source "./admin.js";
+
+/* Tokens do telão, tirados da logo: noite profunda, ciano (Equipe A) e magenta (Equipe B). */
+@theme {
+  --color-stage: #090e21;
+  --color-ink: #f4f7ff;
+  --color-haze: #a4b1cc;
+  --color-team-a: #48e2fd;
+  --color-team-a-deep: #082e46;
+  --color-team-b: #fb58d3;
+  --color-team-b-soft: #ff9de7;
+  --color-team-b-deep: #311b43;
+  --color-hit: #4aedaa;
+  --color-miss: #ff8095;
+  --font-display: "Anton", "Impact", sans-serif;
+  --font-sans: "Outfit", "Segoe UI", system-ui, sans-serif;
+}
