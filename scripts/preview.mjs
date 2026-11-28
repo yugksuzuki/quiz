@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
 import { Miniflare } from 'miniflare';
 
 const host = process.argv.includes('--host') ? process.argv[process.argv.indexOf('--host') + 1] : '127.0.0.1';
@@ -12,7 +13,8 @@ const mf = new Miniflare({
   bindings:{ QUIZ_ADMIN_PASSWORD:'preview-admin', QUIZ_LED_PASSWORD:'preview-led', QUIZ_SESSION_SECRET:'local-preview-only-secret-not-shared' },
 });
 const db = await mf.getD1Database('DB');
-const schema = await readFile('drizzle/0000_quiz.sql', 'utf8');
-for (const sql of schema.split('--> statement-breakpoint')) await db.prepare(sql.trim()).run();
+// Aplica todas as migrações em ordem (0000_quiz, 0001_decks, ...).
+const schema = (await Promise.all(readdirSync('drizzle').filter(name => name.endsWith('.sql')).sort().map(name => readFile('drizzle/' + name, 'utf8')))).join('--> statement-breakpoint');
+for (const sql of schema.split('--> statement-breakpoint').map(part => part.trim()).filter(Boolean)) await db.prepare(sql).run();
 console.log('Quiz na Área em ' + await mf.ready);
 for (const event of ['SIGINT','SIGTERM']) process.once(event, async () => { await mf.dispose(); process.exit(0); });

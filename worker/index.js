@@ -1,6 +1,7 @@
 import { ASSETS } from './assets.generated.js';
+import biblical from './decks/perguntas-biblicas.json' with { type: 'json' };
 import {
-  RuleError, requireRule, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
+  RuleError, requireRule, textValue, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
   resetPlayer, answer, snapshot,
 } from './game.js';
 
@@ -119,15 +120,55 @@ function randomInt(length) {
   return buffer[0] % length;
 }
 
+// Decks que já vêm com o jogo. Cada um é carregado uma única vez (registro em meta):
+// se o administrador apagar o deck depois, ele não volta sozinho.
+const SEED_DECKS = [{ id: 'perguntas-biblicas', deck: biblical }];
+let seedChecked = false;
+
+async function ensureSeed(db) {
+  if (seedChecked) return;
+  for (const { id, deck } of SEED_DECKS) {
+    const key = 'seed:' + id;
+    if (await db.prepare('SELECT value FROM meta WHERE key = ?').bind(key).first()) continue;
+    await db.prepare('INSERT OR IGNORE INTO decks (id, name, created) VALUES (?, ?, ?)').bind(id, deck.name, Date.now()).run();
+    // Lotes de 40 perguntas por comando (2 parâmetros cada), dentro do limite do D1.
+    for (let start = 0; start < deck.questions.length; start += 40) {
+      const chunk = deck.questions.slice(start, start + 40);
+      const values = chunk.flatMap(question => {
+        const questionId = id + ':' + question.ref;
+        return [questionId, JSON.stringify({ id: questionId, prompt: question.prompt, options: question.options, correct: question.correct, deck: id })];
+      });
+      await db.prepare('INSERT OR IGNORE INTO questions (id, data) VALUES ' + chunk.map(() => '(?, ?)').join(', ')).bind(...values).run();
+    }
+    await db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').bind(key, '1').run();
+  }
+  seedChecked = true;
+}
+
 async function bank(db) {
+  await ensureSeed(db);
   const { results } = await db.prepare('SELECT data FROM questions ORDER BY rowid').all();
   return results.map(row => JSON.parse(row.data));
+}
+
+async function listDecks(db) {
+  await ensureSeed(db);
+  const { results } = await db.prepare(
+    "SELECT d.id, d.name, (SELECT COUNT(*) FROM questions q WHERE json_extract(q.data, '$.deck') = d.id) AS count "
+    + 'FROM decks d ORDER BY d.created, d.name',
+  ).all();
+  return results;
+}
+
+async function deckExists(db, id) {
+  return !id || Boolean(await db.prepare('SELECT id FROM decks WHERE id = ?').bind(id).first());
 }
 
 async function listGames(db) {
   const { results } = await db.prepare(
     "SELECT id, mode, created, json_extract(state,'$.title') as title, "
-    + "json_extract(state,'$.phase') as phase, json_array_length(json_extract(state,'$.teams')) as teams "
+    + "json_extract(state,'$.phase') as phase, json_array_length(json_extract(state,'$.teams')) as teams, "
+    + "json_array_length(json_extract(state,'$.players')) as players "
     + 'FROM games ORDER BY created DESC LIMIT 100',
   ).all();
   return results;
@@ -185,7 +226,26 @@ async function api(request, env, parts) {
   }
   if (route === 'admin') {
     await protect(request, env, 'admin');
-    if (!id && method === 'GET') return json({ games: await listGames(db), questions: await bank(db), current: await current(db) });
+    if (!id && method === 'GET') {
+      const questions = await bank(db);
+      return json({ games: await listGames(db), questions, decks: await listDecks(db), current: await current(db) });
+    }
+    if (id === 'decks' && method === 'POST') {
+      const input = await body(request);
+      if (input.remove) {
+        const deckId = String(input.remove);
+        await db.prepare("DELETE FROM questions WHERE json_extract(data, '$.deck') = ?").bind(deckId).run();
+        await db.prepare('DELETE FROM decks WHERE id = ?').bind(deckId).run();
+      } else {
+        const name = textValue(input.name, 60);
+        requireRule(name, 'Informe o nome do deck.', 400);
+        const decks = await listDecks(db);
+        requireRule(!decks.some(deck => deck.name.toLowerCase() === name.toLowerCase()), 'Já existe um deck com esse nome.');
+        requireRule(decks.length < 100, 'O limite é de 100 decks.');
+        await db.prepare('INSERT INTO decks (id, name, created) VALUES (?, ?, ?)').bind(crypto.randomUUID(), name, now).run();
+      }
+      return json({ decks: await listDecks(db), questions: await bank(db) });
+    }
     if (id === 'games' && method === 'POST') {
       const game = newGame(await body(request), now);
       await db.prepare('INSERT INTO games (id, mode, created, state) VALUES (?, ?, ?, ?)')
@@ -198,9 +258,12 @@ async function api(request, env, parts) {
         await db.prepare('DELETE FROM questions WHERE id = ?').bind(String(input.remove)).run();
       } else {
         const question = makeQuestion(input);
+        const deck = textValue(input.deck, 64);
+        requireRule(await deckExists(db, deck), 'Deck não encontrado.', 404);
+        if (deck) question.deck = deck;
         await db.prepare('INSERT INTO questions (id, data) VALUES (?, ?)').bind(question.id, JSON.stringify(question)).run();
       }
-      return json({ questions: await bank(db) });
+      return json({ questions: await bank(db), decks: await listDecks(db) });
     }
     if (method === 'GET') return json(snapshot((await requireGame(db, id)).game, 'admin', '', Date.now()));
     if (method === 'POST') {
@@ -211,7 +274,7 @@ async function api(request, env, parts) {
         return json({ current: id });
       }
       const source = input.action === 'import' ? (await requireGame(db, input.source)).game : null;
-      const questions = ['start', 'release'].includes(input.action) ? await bank(db) : [];
+      const questions = ['start', 'release', 'importDeck'].includes(input.action) ? await bank(db) : [];
       if (['addPlayer', 'editPlayer'].includes(input.action) && input.photo !== undefined) {
         input.photoId = await savePhoto(db, input.photo);
       }

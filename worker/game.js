@@ -53,12 +53,17 @@ function player(name, team = '', photo = '') {
 }
 
 export function adoptTeams(game, source) {
-  requireRule(game.phase === 'setup', 'As equipes são importadas na preparação.');
-  requireRule(source.teams.length && source.players.some(person => person.team), 'A partida selecionada não tem equipes com jogadores.');
+  requireRule(game.phase === 'setup', 'Os jogadores são importados na preparação.');
+  requireRule(game.mode !== 'easy', 'No Easy os jogadores entram pelo QR Code.');
+  requireRule(source.players.length, 'A partida selecionada não tem jogadores.');
+  // Traz todos os jogadores (com nome e foto) e, quando houver, as equipes de cada um.
+  // Partidas sem equipes (Easy ou Padrão Live individual) também podem ser reaproveitadas.
   const mapping = new Map(source.teams.map(team => [team.id, crypto.randomUUID()]));
   game.teams = source.teams.map(team => ({ id: mapping.get(team.id), name: team.name }));
-  game.players = source.players.filter(person => mapping.has(person.team))
-    .map(person => player(person.name, mapping.get(person.team), person.photo));
+  game.players = source.players.map(person => player(person.name, mapping.get(person.team) || '', person.photo));
+  if (game.mode === 'live' || game.mode === 'custom') {
+    game.rankedBy = game.players.length && game.players.every(person => person.team) ? 'teams' : 'players';
+  }
   requireRule(game.mode !== 'live' || game.players.length <= 20, 'O Padrão Live aceita até 20 jogadores.');
   requireRule(game.mode !== 'live' || game.teams.every(team => teamSize(game, team.id) <= TEAM_LIMIT),
     'No Padrão Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
@@ -73,10 +78,16 @@ export function phaseAt(game, now) {
   return now >= round.deadline || round.eligible.every(id => Object.hasOwn(round.answers, id)) ? 'closed' : 'open';
 }
 
-function operateSetup(game, action, body) {
+// Perguntas do banco que a partida usa: o deck escolhido ou todos.
+export function deckPool(game, bank) {
+  return game.deck ? bank.filter(question => question.deck === game.deck) : bank;
+}
+
+function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
   requireRule(game.phase === 'setup', 'Altere a configuração antes de iniciar.');
   if (action === 'configure') {
     game.title = textValue(body.title) || game.title;
+    if (game.mode !== 'custom' && body.deck !== undefined) game.deck = textValue(body.deck, 64);
     if (game.mode !== 'duel' && game.mode !== 'easy') {
       game.rankedBy = body.rankedBy === 'teams' ? 'teams' : 'players';
     }
@@ -133,14 +144,29 @@ function operateSetup(game, action, body) {
     game.custom.push(makeQuestion(body));
   }
   if (action === 'removeCustom') game.custom = game.custom.filter(question => question.id !== body.id);
+  if (action === 'importDeck') {
+    // Customizado: copia perguntas de um deck do banco para a partida, em ordem aleatória.
+    requireRule(game.mode === 'custom', 'A importação de deck é do modo Customizado.');
+    const deck = textValue(body.deck, 64);
+    const room = 200 - game.custom.length;
+    requireRule(room > 0, 'A partida já tem 200 perguntas.');
+    const taken = new Set(game.custom.map(question => question.source));
+    const pool = bank.filter(question => (!deck || question.deck === deck) && !taken.has(question.id));
+    requireRule(pool.length, 'Esse deck não tem perguntas novas para importar.');
+    const wanted = Math.min(room, pool.length, Number.isInteger(body.count) && body.count > 0 ? body.count : pool.length);
+    for (let index = 0; index < wanted; index++) {
+      const [picked] = pool.splice(randomInt(pool.length), 1);
+      game.custom.push({ id: crypto.randomUUID(), source: picked.id, prompt: picked.prompt, options: [...picked.options], correct: picked.correct });
+    }
+  }
 }
 
-const setupActions = ['configure', 'addTeam', 'renameTeam', 'removeTeam','addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
+const setupActions = ['configure', 'importDeck', 'addTeam', 'renameTeam', 'removeTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
 
 export function control(game, body, bank, now, randomInt) {
   const { action } = body;
   if (setupActions.includes(action)) {
-    operateSetup(game, action, body);
+    operateSetup(game, action, body, bank, randomInt);
     return;
   }
   const phase = phaseAt(game, now);
@@ -154,7 +180,7 @@ export function control(game, body, bank, now, randomInt) {
     if (game.mode === 'custom') {
       requireRule(game.count && game.count <= game.custom.length, 'Configure a quantidade e cadastre as perguntas da partida.');
     } else {
-      requireRule(bank.length, 'Cadastre pelo menos uma pergunta no banco.');
+      requireRule(deckPool(game, bank).length, game.deck ? 'O deck escolhido não tem perguntas.' : 'Cadastre pelo menos uma pergunta no banco.');
     }
     game.phase = 'intro';
     return;
@@ -189,14 +215,16 @@ export function control(game, body, bank, now, randomInt) {
       requireRule(game.mode !== 'custom' || game.roundNumber < game.count, 'Todas as perguntas configuradas já foram exibidas.');
       const eligible = game.mode === 'duel' ? game.drawn : game.players.map(person => person.id);
       requireRule(eligible.length, 'Aguarde a entrada de pelo menos um jogador.');
-      const source = game.mode === 'custom' ? game.custom.slice(0, game.count) : bank;
+      const source = game.mode === 'custom' ? game.custom.slice(0, game.count) : deckPool(game, bank);
       let available = source.filter(question => !game.used.includes(question.id));
       if (!available.length && game.mode === 'easy') {
         game.used = [];
         available = source;
       }
       requireRule(available.length, 'As perguntas acabaram. Cadastre novas perguntas no banco ou encerre a partida.');
-      const question = available.find(question => question.id === body.question) || available[0];
+      // Customizado segue a ordem cadastrada; nos modos do banco a próxima pergunta é sorteada.
+      const question = available.find(question => question.id === body.question)
+        || (game.mode === 'custom' ? available[0] : available[randomInt(available.length)]);
       game.used.push(question.id);
       game.roundNumber++;
       game.round = {
@@ -345,7 +373,7 @@ export function snapshot(game, role, token, now) {
     };
   }
   if (admin) Object.assign(view, {
-    duration: game.duration, count: game.count, pair: game.pair, custom: game.custom, used: game.used,
+    duration: game.duration, count: game.count, pair: game.pair, custom: game.custom, used: game.used, deck: game.deck || '',
   });
   return view;
 }

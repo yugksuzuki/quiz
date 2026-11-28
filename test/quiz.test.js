@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
 import { before, after, test } from 'node:test';
 import { Miniflare } from 'miniflare';
-import { newGame, control, answer, snapshot } from '../worker/game.js';
+import { newGame, control, answer, snapshot, adoptTeams, deckPool } from '../worker/game.js';
 
 let worker;
 let admin;
@@ -33,9 +34,13 @@ before(async () => {
     QUIZ_ADMIN_PASSWORD:'test-adm', QUIZ_LED_PASSWORD:'test-led', QUIZ_SESSION_SECRET:'temporary-test-key-only-used-in-tests',
   } });
   const db = await worker.getD1Database('DB');
-  for (const statement of (await readFile('drizzle/0000_quiz.sql','utf8')).split('--> statement-breakpoint')) {
-    await db.prepare(statement.trim()).run();
+  for (const file of readdirSync('drizzle').filter(name => name.endsWith('.sql')).sort()) {
+    for (const statement of (await readFile('drizzle/' + file,'utf8')).split('--> statement-breakpoint').map(part => part.trim()).filter(Boolean)) {
+      await db.prepare(statement).run();
+    }
   }
+  // O deck PERGUNTAS BÍBLICAS é testado à parte; aqui o banco começa só com as perguntas do teste.
+  await db.prepare("INSERT INTO meta (key, value) VALUES ('seed:perguntas-biblicas', '1')").run();
   admin = await login('admin','test-adm');
   led = await login('led','test-led');
   await adminPost('questions', q);
@@ -225,4 +230,75 @@ test('Fechar respostas encerra a rodada antes do prazo e sem pontos para quem fa
   assert.throws(()=>answer(game,'t2',{ round:game.round.id,choice:1 },3002),/tempo/);
   run('reveal',3100);
   assert.deepEqual(game.players.map(person=>person.score),[10,0]);
+});
+
+test('Reaproveita jogadores de partida sem equipes e de partida com equipes', () => {
+  const easy = newGame({ mode:'easy' },0);
+  easy.players.push({ id:'p1',token:'t1',name:'Ana',team:'',photo:'',score:30,claimed:true });
+  easy.players.push({ id:'p2',token:'t2',name:'Bia',team:'',photo:'foto-bia',score:10,claimed:true });
+  const live = newGame({ mode:'live' },0);
+  adoptTeams(live, easy);
+  assert.deepEqual(live.players.map(person => [person.name, person.team, person.photo, person.score, person.claimed]), [['Ana','',  '',0,false],['Bia','','foto-bia',0,false]]);
+  assert.equal(live.rankedBy,'players');
+  const duel = newGame({ mode:'duel' },0);
+  const run = (game, action, input = {}) => control(game,{ action,...input },[],0,()=>0);
+  run(live,'addTeam',{ name:'A' });
+  run(live,'editPlayer',{ id:live.players[0].id,name:'Ana',team:live.teams[0].id });
+  adoptTeams(duel, live);
+  assert.equal(duel.teams[0].name,'A');
+  assert.equal(duel.players.find(person => person.name === 'Ana').team, duel.teams[0].id);
+  assert.equal(duel.players.find(person => person.name === 'Bia').team, '');
+  assert.throws(() => adoptTeams(newGame({ mode:'easy' },0), live), /QR Code/);
+});
+
+test('Deck da partida limita o sorteio e o Customizado importa perguntas de um deck', () => {
+  const bank = [
+    { ...q, id:'b1', deck:'biblia' }, { ...q, id:'b2', deck:'biblia' }, { ...q, id:'g1', deck:'geral' }, { ...q, id:'s1' },
+  ];
+  const live = newGame({ mode:'live' },0);
+  const run = (game, action, input = {}, now = 0) => control(game,{ action,...input },bank,now,()=>0);
+  run(live,'configure',{ title:'Teste', deck:'biblia' });
+  assert.deepEqual(deckPool(live, bank).map(question => question.id), ['b1','b2']);
+  run(live,'addPlayer',{ name:'Ana' });
+  run(live,'start');
+  run(live,'release',{},100);
+  assert.equal(live.round.question.deck,'biblia');
+  const empty = newGame({ mode:'live' },0);
+  run(empty,'configure',{ title:'Vazio', deck:'nenhum' });
+  run(empty,'addPlayer',{ name:'Ana' });
+  assert.throws(() => run(empty,'start'), /deck escolhido/);
+  const custom = newGame({ mode:'custom' },0);
+  run(custom,'importDeck',{ deck:'biblia', count:5 });
+  assert.equal(custom.custom.length,2);
+  assert.ok(custom.custom.every(question => question.source.startsWith('b')));
+  assert.throws(() => run(custom,'importDeck',{ deck:'biblia' }), /perguntas novas/);
+});
+
+test('Deck PERGUNTAS BÍBLICAS é carregado uma vez e pode ser excluído', async () => {
+  // Servidor novo, com banco vazio (sem o registro do deck inicial), para testar a carga do deck.
+  const fresh = new Miniflare({ modules:true, scriptPath:'dist/server/index.js', d1Databases:{ DB:'quiz-seed' }, bindings:{
+    QUIZ_ADMIN_PASSWORD:'test-adm', QUIZ_LED_PASSWORD:'test-led', QUIZ_SESSION_SECRET:'temporary-test-key-only-used-in-tests',
+  } });
+  const previous = worker;
+  try {
+    worker = fresh;
+    const db = await fresh.getD1Database('DB');
+    for (const file of readdirSync('drizzle').filter(name => name.endsWith('.sql')).sort()) {
+      for (const statement of (await readFile('drizzle/' + file,'utf8')).split('--> statement-breakpoint').map(part => part.trim()).filter(Boolean)) {
+        await db.prepare(statement).run();
+      }
+    }
+    const data = await adminGet();
+    const deck = data.decks.find(item => item.name === 'PERGUNTAS BÍBLICAS');
+    assert.ok(deck, 'deck criado');
+    assert.equal(deck.count, 1061);
+    const again = await adminGet();
+    assert.equal(again.decks.find(item => item.id === deck.id).count, 1061, 'sem duplicar');
+    const removed = await adminPost('decks', { remove:deck.id });
+    assert.ok(!removed.decks.some(item => item.id === deck.id));
+    assert.ok(!removed.questions.some(question => question.deck === deck.id));
+  } finally {
+    worker = previous;
+    await fresh.dispose();
+  }
 });

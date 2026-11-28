@@ -30,14 +30,49 @@ function questionFields() {
 
 function questionList(questions, action) {
   return questions.length ? '<ul class="list">' + questions.map(question => '<li class="list-item"><div class="seg"><strong>' + esc(question.prompt)
-    + '</strong><span class="muted">Gabarito · ' + esc(question.options[question.correct]) + '</span></div>'
-    + button('Excluir', action, 'small danger', question.id) + '</li>').join('') + '</ul>' : '<p class="muted">Nenhuma pergunta cadastrada.</p>';
+    + '</strong><span class="muted">Gabarito: ' + esc(question.options[question.correct]) + '</span></div>'
+    + button('Excluir', action, 'small danger', question.id) + '</li>').join('') + '</ul>' : '<p class="muted">Nenhuma pergunta aqui ainda.</p>';
+}
+
+// Decks: grupos de perguntas do banco. "all" mostra tudo; "none" mostra as perguntas sem deck.
+let bankDeck = 'all';
+let bankSearch = '';
+let bankLimit = 40;
+const decks = () => metadata.decks || [];
+const deckName = id => decks().find(deck => deck.id === id)?.name || 'Sem deck';
+
+function deckOptions(current, blank) {
+  return (blank ? '<option value="">' + blank + '</option>' : '')
+    + decks().map(deck => '<option value="' + esc(deck.id) + '"' + (current === deck.id ? ' selected' : '') + '>' + esc(deck.name) + ' (' + deck.count + ')</option>').join('');
+}
+
+function bankQuestions() {
+  const term = bankSearch.trim().toLowerCase();
+  return metadata.questions.filter(question => (bankDeck === 'all' || (bankDeck === 'none' ? !question.deck : question.deck === bankDeck))
+    && (!term || question.prompt.toLowerCase().includes(term)));
 }
 
 function questionBank() {
-  return '<section class="card stack"><div><h2>Banco de perguntas</h2><p class="muted">Usado no Padrão Live, Easy e Duelo 1x1.</p></div>'
-    + '<form class="stack" data-form="bank">' + questionFields() + '<div>' + button('Cadastrar pergunta', 'submit', 'primary') + '</div></form>'
-    + '<hr class="rule">' + questionList(metadata.questions, 'deleteBank') + '</section>';
+  const deckList = decks().map(deck => '<li class="list-item"><div class="seg"><strong>' + esc(deck.name) + '</strong><span class="muted">'
+    + deck.count + ' pergunta' + (deck.count === 1 ? '' : 's') + '</span></div>' + button('Ver perguntas', 'showDeck', 'small', deck.id)
+    + button('Excluir deck', 'deleteDeck', 'small danger', deck.id) + '</li>').join('');
+  const filtered = bankQuestions();
+  const shown = filtered.slice(0, bankLimit);
+  return '<div class="stack"><section class="card stack"><div><h2>Decks de perguntas</h2><p class="muted">Cada deck é um grupo de perguntas. Na configuração da partida você escolhe qual deck usar.</p></div>'
+    + (deckList ? '<ul class="list">' + deckList + '</ul>' : '<p class="muted">Nenhum deck criado.</p>')
+    + '<form class="row" data-form="deck"><label class="grow">Novo deck<input name="name" maxlength="60" required placeholder="Ex. Perguntas de Natal"></label>'
+    + '<div class="self-end">' + button('Criar deck', 'submit') + '</div></form></section>'
+    + '<section class="card stack"><div><h2>Banco de perguntas</h2><p class="muted">Usado no Padrão Live, Easy e Duelo 1x1, e para importar no Customizado.</p></div>'
+    + '<form class="stack" data-form="bank">' + questionFields()
+    + '<label>Deck<select name="deck">' + deckOptions(bankDeck === 'all' || bankDeck === 'none' ? '' : bankDeck, 'Sem deck') + '</select></label>'
+    + '<div>' + button('Cadastrar pergunta', 'submit', 'primary') + '</div></form><hr class="rule">'
+    + '<div class="fields"><label>Mostrar<select name="bankDeck"><option value="all"' + (bankDeck === 'all' ? ' selected' : '') + '>Todos os decks</option>'
+    + '<option value="none"' + (bankDeck === 'none' ? ' selected' : '') + '>Sem deck</option>'
+    + decks().map(deck => '<option value="' + esc(deck.id) + '"' + (bankDeck === deck.id ? ' selected' : '') + '>' + esc(deck.name) + '</option>').join('') + '</select></label>'
+    + '<label>Buscar<input name="bankSearch" type="search" value="' + esc(bankSearch) + '" placeholder="Parte da pergunta"></label></div>'
+    + '<p class="muted" aria-live="polite">' + filtered.length + ' pergunta' + (filtered.length === 1 ? '' : 's') + (filtered.length > shown.length ? ', mostrando ' + shown.length : '') + '</p>'
+    + questionList(shown, 'deleteBank')
+    + (filtered.length > shown.length ? '<div>' + button('Mostrar mais 40', 'bankMore', 'small') + '</div>' : '') + '</section></div>';
 }
 
 function dashboard() {
@@ -57,17 +92,22 @@ function setupConfig() {
     + (['duel','custom'].includes(game.mode) ? '<label>Tempo por pergunta (segundos)<input type="number" name="duration" min="1" max="300" required value="' + game.duration + '"></label>' : '')
     + (game.mode === 'custom' ? '<label>Quantidade de perguntas<input type="number" name="count" min="1" max="200" required value="' + (game.count || 1) + '"></label>' : '')
     + (is(game.mode, 'live', 'custom') ? '<label>Classificação<select name="rankedBy"><option value="players">Individual</option><option value="teams"' + (game.rankedBy === 'teams' ? ' selected' : '') + '>Por equipes</option></select></label>' : '')
+    + (game.mode !== 'custom' ? '<label class="span">Deck de perguntas<select name="deck">' + deckOptions(game.deck, 'Todos os decks') + '</select></label>' : '')
     + '</div><div>' + button('Salvar configuração', 'submit') + '</div></form></section>';
 }
 
+// Reaproveitar jogadores (com fotos) e equipes de outra partida, inclusive de partidas sem equipes.
 function importTeams() {
-  const sources = metadata.games.filter(item => item.id !== game.id && item.teams);
-  const last = sources.find(item => item.mode === 'live' && item.phase !== 'setup');
-  if (!sources.length) return '';
-  return '<form class="stack" data-form="import"><label>Equipes de outra partida<select name="source">'
-    + sources.map(item => '<option value="' + item.id + '">' + esc(item.title) + ' · ' + modes[item.mode] + '</option>').join('')
-    + '</select></label><div class="row">' + button('Reutilizar equipes', 'submit', 'small')
-    + (game.mode === 'duel' && last ? button('Usar equipes do último Padrão Live', 'importLast', 'small', last.id) : '')
+  const sources = metadata.games.filter(item => item.id !== game.id && item.players);
+  const last = sources[0];
+  const lastLive = sources.find(item => item.mode === 'live' && item.teams && item.phase !== 'setup');
+  if (!sources.length) return '<p class="muted">Quando houver outras partidas com jogadores, você poderá reaproveitá-los aqui.</p><hr class="rule">';
+  return '<form class="stack" data-form="import"><label>Jogadores e equipes de outra partida<select name="source">'
+    + sources.map(item => '<option value="' + item.id + '">' + esc(item.title) + ' (' + modes[item.mode] + ', ' + item.players + ' jogadores'
+      + (item.teams ? ', ' + item.teams + ' equipes' : '') + ')</option>').join('')
+    + '</select></label><div class="row">' + button('Reaproveitar jogadores', 'submit', 'small')
+    + button('Usar jogadores da última partida', 'importLast', 'small', last.id)
+    + (game.mode === 'duel' && lastLive && lastLive.id !== last.id ? button('Usar equipes do último Padrão Live', 'importLast', 'small', lastLive.id) : '')
     + '</div></form><hr class="rule">';
 }
 
@@ -91,7 +131,11 @@ function rosterEditor() {
 
 function setupMain() {
   return '<div class="stack">' + setupConfig() + rosterEditor() + (game.mode === 'custom'
-    ? '<section class="card stack"><h2>Perguntas da partida</h2><form class="stack" data-form="addCustom">' + questionFields()
+    ? '<section class="card stack"><h2>Perguntas da partida</h2>'
+      + (decks().length ? '<form class="stack" data-form="importDeck"><div class="fields"><label>Adicionar perguntas de um deck<select name="deck">' + deckOptions('', '') + '</select></label>'
+        + '<label>Quantidade (sorteadas)<input type="number" name="count" min="1" max="200" value="' + Math.max(1, Math.min(200 - game.custom.length, game.count || 10)) + '"></label></div>'
+        + '<div>' + button('Adicionar do deck', 'submit') + '</div></form><hr class="rule">' : '')
+      + '<form class="stack" data-form="addCustom">' + questionFields()
       + '<div>' + button('Adicionar pergunta', 'submit') + '</div></form><hr class="rule">' + questionList(game.custom, 'removeCustom') + '</section>'
     : '') + '</div>';
 }
@@ -117,7 +161,7 @@ function drawForm() {
 
 function releaseForm() {
   if (!(game.mode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready'))) return '';
-  const available = metadata.questions.filter(question => !game.used.includes(question.id));
+  const available = metadata.questions.filter(question => !game.used.includes(question.id) && (!game.deck || question.deck === game.deck));
   return '<form class="stack" data-form="release">' + (game.mode !== 'custom' && available.length
     ? '<label>Pergunta do banco<select name="question"><option value="">Próxima disponível</option>'
       + available.map(question => '<option value="' + question.id + '"' + (selectedQuestion === question.id ? ' selected' : '') + '>' + esc(question.prompt) + '</option>').join('')
@@ -127,12 +171,12 @@ function releaseForm() {
 // Após o encerramento: começar outra partida em outro modo, reaproveitando equipes e jogadores.
 function replayCard() {
   if (game.phase !== 'final') return '';
-  const teams = game.teams.length && game.roster.some(person => person.team);
+  const teams = game.roster.length > 0;
   return '<section class="card stack" id="replay"><div><h2>Alterar a jogabilidade</h2><p class="muted">A partida encerrada fica salva no histórico. A próxima começa do zero, no modo que você escolher.</p></div>'
     + '<form class="stack" data-form="replay"><div class="fields"><label>Modo de jogo<select name="mode">'
     + Object.entries(modes).map(([id, label]) => '<option value="' + id + '"' + (id === game.mode ? ' selected' : '') + '>' + label + '</option>').join('')
     + '</select></label><label>Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label></div>'
-    + (teams ? '<label class="check"><input type="checkbox" name="keep" checked> Manter as equipes e os jogadores desta partida</label>'
+    + (teams ? '<label class="check"><input type="checkbox" name="keep" checked> Manter os jogadores desta partida (com fotos e equipes, se houver)</label>'
       + '<p class="muted small-note">No Easy os jogadores entram pelo QR Code, então as equipes não são copiadas.</p>' : '')
     + '<div>' + button('Criar nova partida', 'submit', 'primary') + '</div></form></section>';
 }
@@ -158,10 +202,10 @@ function liveMain() {
       + (person.team ? ' · ' + esc(progress) : '') + '</span></div>'
       + (person.claimed && game.mode !== 'easy' && game.phase !== 'final' ? button('Liberar perfil', 'resetPlayer', 'small', person.id) : '') + '</li>';
   }).join('');
-  return '<div class="stack"><section class="card stack"><div class="row between"><h2>Controle ao vivo</h2><span class="pill">' + phases[game.phase] + '</span></div>'
+  return '<div class="stack">' + replayCard() + '<section class="card stack"><div class="row between"><h2>Controle ao vivo</h2><span class="pill">' + phases[game.phase] + '</span></div>'
     + '<p class="muted">No LED · ' + scenes[game.scene] + '</p>' + drawForm()
     + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
-    + releaseForm() + '<div class="row">' + controls.join('') + '</div></section>' + replayCard()
+    + releaseForm() + '<div class="row">' + controls.join('') + '</div></section>'
     + (round ? '<section class="card stack"><div class="row between"><span class="eyebrow">Rodada ' + game.roundNumber + '</span><span class="pill">'
       + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
       + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
@@ -288,12 +332,16 @@ async function handleForm(event) {
       return;
     }
     if (action === 'bank') {
-      const result = await api('admin/questions', inputQuestion(data));
-      metadata.questions = result.questions;
+      const result = await api('admin/questions', { ...inputQuestion(data), deck:input.deck || '' });
+      Object.assign(metadata, { questions:result.questions, decks:result.decks });
+    } else if (action === 'deck') {
+      const result = await api('admin/decks', { name:input.name });
+      Object.assign(metadata, result);
     } else {
       let payload = input;
       if (action === 'configure') payload = { ...input, duration:Number(input.duration), count:Number(input.count) };
       if (action === 'addCustom') payload = inputQuestion(data);
+      if (action === 'importDeck') payload = { deck:input.deck, count:Number(input.count) };
       if (action === 'addPlayer' || action === 'editPlayer') {
         payload = { name:input.name, team:input.team, photo:await photoData(input.photo), id:editing };
       }
@@ -302,7 +350,10 @@ async function handleForm(event) {
     }
     editing = '';
     render();
-    if (['configure','bank','addTeam','addPlayer','editPlayer','addCustom','import'].includes(action)) inform('Alterações salvas.');
+    if (action === 'import') inform('Jogadores reaproveitados. Confira as equipes antes de iniciar.');
+    else if (action === 'importDeck') inform('Perguntas adicionadas do deck.');
+    else if (action === 'deck') inform('Deck criado.');
+    else if (['configure','bank','addTeam','addPlayer','editPlayer','addCustom'].includes(action)) inform('Alterações salvas.');
   } catch (error) {
     inform(error.message, true);
   } finally {
@@ -317,6 +368,17 @@ async function handleClick(event) {
   const { action, value } = target.dataset;
   if (action === 'submit') {
     target.closest('form').requestSubmit();
+    return;
+  }
+  if (action === 'bankMore') {
+    bankLimit += 40;
+    render();
+    return;
+  }
+  if (action === 'showDeck') {
+    bankDeck = value;
+    bankLimit = 40;
+    render();
     return;
   }
   if (['setup','live','bankTab'].includes(action)) {
@@ -343,6 +405,7 @@ async function handleClick(event) {
   if (action === 'importLast' && game.roster.length && !confirm('Substituir os jogadores e equipes desta partida?')) return;
   if (['removePlayer','deleteBank','removeCustom'].includes(action) && !confirm('Confirma a exclusão?')) return;
   if (action === 'resetPlayer' && !confirm('Liberar este perfil para acesso em outro dispositivo?')) return;
+  if (action === 'deleteDeck' && !confirm('Excluir o deck "' + deckName(value) + '" e todas as perguntas dele? Isso não pode ser desfeito.')) return;
   if (action === 'removeTeam' && !confirm('Remover a equipe? Os jogadores dela ficam sem equipe.')) return;
   if (action === 'close' && !confirm('Fechar as respostas agora? Quem não respondeu fica sem pontos.')) return;
   let name;
@@ -358,7 +421,10 @@ async function handleClick(event) {
       return;
     }
     if (action === 'deleteBank') {
-      metadata.questions = (await api('admin/questions', { remove:value })).questions;
+      Object.assign(metadata, await api('admin/questions', { remove:value }));
+    } else if (action === 'deleteDeck') {
+      Object.assign(metadata, await api('admin/decks', { remove:value }));
+      if (bankDeck === value) bankDeck = 'all';
     } else if (!await send(action === 'importLast' ? 'import' : action, { id:value, source:value, name })) {
       return;
     }
@@ -375,10 +441,26 @@ export function startAdmin() {
   app.addEventListener('click', handleClick);
   app.addEventListener('change', event => {
     if (event.target.name === 'question') selectedQuestion = event.target.value;
+    if (event.target.name === 'bankDeck') {
+      bankDeck = event.target.value;
+      bankLimit = 40;
+      render();
+    }
     if (['teamA','teamB'].includes(event.target.name)) {
       const form = event.target.form;
       selectedPair = [form.elements.teamA.value,form.elements.teamB.value];
     }
+  });
+  // Busca no banco: filtra enquanto digita, sem perder o foco do campo.
+  app.addEventListener('input', event => {
+    if (event.target.name !== 'bankSearch') return;
+    bankSearch = event.target.value;
+    bankLimit = 40;
+    const caret = event.target.selectionStart;
+    render();
+    const field = app.querySelector('[name=bankSearch]');
+    field?.focus();
+    field?.setSelectionRange(caret, caret);
   });
   load();
 }

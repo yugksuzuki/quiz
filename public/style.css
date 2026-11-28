@@ -272,3 +272,5 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 @property --spread-w { syntax:'<length>'; inherits:true; initial-value:0px; }
 .stage-frame { --spread-w:min(100cqw,260cqh); }
 .stage-frame > .scene.stage { right:auto; left:50%; width:max(100%,var(--spread-w)); translate:-50% 0; }
+.grow { flex:1; min-width:min(100%,240px); }
+.self-end { align-self:flex-end; }

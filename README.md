@@ -54,3 +54,13 @@ O mesmo servidor roda como função da Vercel (`api/index.js`), com o banco no [
 4. Faça um novo deploy para aplicar as variáveis.
 
 As telas consultam o servidor a cada segundo, e cada consulta conta como uma execução de função na Vercel. Escolha para o banco Turso a mesma região das funções da Vercel para reduzir o atraso.
+
+## Decks de perguntas
+
+O banco de perguntas é organizado em decks. Na aba **Banco de perguntas** do admin dá para criar e excluir decks, cadastrar perguntas em um deck e buscar perguntas. Na configuração da partida (Padrão Live, Easy e Duelo 1x1) escolha o deck usado; as perguntas são sorteadas dele. No Customizado, use **Adicionar perguntas de um deck**.
+
+O deck **PERGUNTAS BÍBLICAS** (1061 perguntas) vem com o jogo e é carregado no banco no primeiro acesso ao admin. Se for excluído, não volta sozinho. Para gerar um deck a partir de um arquivo `.md` no mesmo formato:
+
+```sh
+node scripts/import-deck.mjs perguntas.md worker/decks/nome-do-deck.json "NOME DO DECK"
+```
