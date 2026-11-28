@@ -159,8 +159,6 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:0s!important; transition-duration:0s!important; } }
 
 /* Telão por equipes: o restante do layout está em classes do Tailwind (app.js). */
-.stage-center .bolt { position:absolute; inset:0 auto 0 50%; width:3cqw; height:100%; transform:translateX(-50%); overflow:visible; }
-.bolt path { fill:none; stroke:#d6e2ff; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke; opacity:.8; filter:drop-shadow(0 0 6px #a95bf2); }
 .timer-ring { --left:1; position:relative; display:grid; place-items:center; align-content:center; width:9.5cqw; aspect-ratio:1; border-radius:50%; background:conic-gradient(var(--cyan) calc(var(--left) * 360deg),#293550 0); }
 .timer-ring::before { content:""; position:absolute; inset:.6cqw; border-radius:50%; background:#0b1124; }
 .timer-ring > * { position:relative; }
@@ -202,8 +200,6 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 .side.is-loser { opacity:.32; filter:grayscale(1); }
 .side.is-champion .team-box { scale:1.08; }
 
-/* A linha em raio abre espaço para a logo (sem disco escuro atrás) */
-.stage-center .bolt { mask-image:linear-gradient(to bottom,#000 0 24%,transparent 30% 78%,#000 84% 100%); }
 
 /* Bomba: nos 3 s finais o cronômetro pulsa a cada segundo */
 @keyframes bomb { 0% { scale:1; rotate:0deg; } 18% { scale:1.28; rotate:-6deg; } 32% { scale:.94; rotate:5deg; } 46% { scale:1.08; rotate:-2deg; } 62%,100% { scale:1; rotate:0deg; } }
@@ -229,3 +225,21 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 label.check { display:flex; align-items:center; gap:.6rem; font-weight:600; }
 label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(--cyan); }
 .small-note { font-size:.875rem; }
+
+/* Raio ⚡ da referência: atravessa o telão de cima a baixo, atrás da logo e das equipes */
+.bolt-wrap { position:absolute; top:0; bottom:0; left:50%; width:20cqw; translate:-50% 0; z-index:0; pointer-events:none; }
+.bolt { display:block; width:100%; height:100%; overflow:visible; }
+
+.bolt-glow { opacity:.9; animation:electric 7s steps(1,end) infinite; }
+.bolt-core { fill:none; stroke:#f4f0ff; stroke-width:1.6; stroke-linejoin:round; vector-effect:non-scaling-stroke; opacity:.6; }
+/* Cintilação elétrica: quase sempre estável, com dois tremores rápidos por ciclo */
+@keyframes electric { 0%,100% { opacity:.9; } 71% { opacity:.45; } 72% { opacity:1; } 73% { opacity:.55; } 74% { opacity:.9; } 88% { opacity:.6; } 89% { opacity:.95; } }
+.flash { position:absolute; inset:0; z-index:2; background:#ece7ff; opacity:0; pointer-events:none; }
+.stage-core { position:relative; }
+/* Jogador sem foto: silhueta na cor da equipe */
+.avatar.silhouette { background:#1c2647; padding:0; }
+.avatar.silhouette svg { width:100%; height:100%; }
+.silhouette .head { fill:#f6c79e; }
+.silhouette .body { fill:currentColor; }
+.side-a .silhouette { color:var(--cyan); }
+.side-b .silhouette { color:var(--rose); }

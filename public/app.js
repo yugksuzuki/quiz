@@ -46,8 +46,17 @@ function stageTeams(game) {
   return filled.length === 2 ? filled : null;
 }
 
-const bolt = '<svg class="bolt" viewBox="0 0 60 600" preserveAspectRatio="none" aria-hidden="true">'
-  + '<path d="M44 0 L10 70 Q4 84 22 86 L46 90 Q58 94 48 108 L8 190 Q2 204 20 206 L44 210 Q56 214 46 228 L6 330 Q0 344 18 346 L44 352 Q56 356 46 370 L10 450 Q4 464 22 466 L46 470 Q56 474 48 488 L16 600"/></svg>';
+// Raio ⚡ da referência: lâmina superior, degrau (onde a logo pousa) e lâmina inferior,
+// com o degradê das equipes (ciano → violeta → magenta), camada de brilho e núcleo claro.
+const BOLT_SHAPE = '168,0 194,0 84,262 186,262 96,900 146,302 34,302';
+const bolt = '<div class="bolt-wrap" aria-hidden="true"><svg class="bolt" viewBox="0 0 240 900" preserveAspectRatio="none">'
+  + '<defs><linearGradient id="bolt-fill" x1="0" y1="0" x2="0" y2="1">'
+  + '<stop offset="0" stop-color="#7fe9ff"/><stop offset=".34" stop-color="#8b7bff"/><stop offset=".62" stop-color="#b45cf5"/><stop offset="1" stop-color="#fb58d3"/></linearGradient>'
+  + '<filter id="bolt-blur" x="-80%" y="-4%" width="260%" height="108%"><feGaussianBlur stdDeviation="10"/></filter></defs>'
+  // fill no próprio SVG: url(#id) dentro do CSS externo aponta para o arquivo .css, não para a página.
+  + '<polygon class="bolt-glow" points="' + BOLT_SHAPE + '" fill="url(#bolt-fill)" filter="url(#bolt-blur)"/>'
+  + '<polygon class="bolt-body" points="' + BOLT_SHAPE + '" fill="url(#bolt-fill)"/>'
+  + '<polyline class="bolt-core" points="181,0 62,282 166,282 96,900"/></svg></div>';
 
 function teamScore(game, team) {
   return game.roster.filter(person => person.team === team.id).reduce((sum, person) => sum + person.score, 0);
@@ -59,23 +68,31 @@ const tone = {
   b: { text:'text-team-b-soft', ring:'[&_.avatar]:border-team-b!', box:'border-team-b bg-team-b-deep', pill:'border-team-b text-team-b-soft', panel:'bg-team-b/15 outline-[.25cqw] outline-team-b/60' },
 };
 
-// Equipes com mais de 6 jogadores usam fotos menores, 4 por linha, para caber até 10 na tela.
-const memberSize = {
-  regular: 'w-[8.6cqw] [&_.avatar]:size-[6cqw]! [&_.avatar]:text-[2.2cqw]! [&_span]:text-[1.35cqw]',
-  compact: 'w-[7cqw] [&_.avatar]:size-[4.8cqw]! [&_.avatar]:text-[1.8cqw]! [&_span]:text-[1.15cqw]',
-};
+// Silhueta na cor da equipe quando o jogador não tem foto (como na referência).
+function stageAvatar(person) {
+  if (person.photo) return avatar(person);
+  return '<div class="avatar silhouette" aria-hidden="true"><svg viewBox="0 0 40 40"><circle class="head" cx="20" cy="15.5" r="7"/>'
+    + '<path class="body" d="M7 40c1.2-9.5 6.6-14.5 13-14.5S31.8 30.5 33 40z"/></svg></div>';
+}
+
+// Grade da referência: até 3 jogadores em linha, até 6 em 3 colunas, até 10 em 5 colunas.
+function memberGrid(count) {
+  if (count > 6) return { cols:'grid-cols-5', item:'w-[6.2cqw] [&_.avatar]:size-[5.2cqw]! [&_span]:text-[1.2cqw]' };
+  if (count > 3) return { cols:'grid-cols-3', item:'w-[9cqw] [&_.avatar]:size-[6.6cqw]! [&_span]:text-[1.4cqw]' };
+  return { cols:'grid-flow-col', item:'w-[9cqw] [&_.avatar]:size-[7.2cqw]! [&_span]:text-[1.5cqw]' };
+}
 
 // Marcas do resultado: quem acertou ou venceu cresce; quem errou recua e perde a cor.
 const marks = {
-  hit: { li:'is-hit', label:'<em class="not-italic rounded-full bg-hit px-[.7cqw] text-[1.2cqw] font-extrabold text-[#062c20]">Acertou</em>' },
-  win: { li:'is-hit is-win', label:'<em class="not-italic rounded-full bg-hit px-[.9cqw] text-[1.4cqw] font-extrabold text-[#062c20]">Venceu</em>' },
-  miss: { li:'is-miss', label:'<em class="not-italic rounded-full bg-[#b3324f] px-[.7cqw] text-[1.2cqw] font-extrabold text-white">Errou</em>' },
+  hit: { li:'is-hit', label:'<em class="not-italic rounded-full bg-hit px-[.7cqw] text-[1.1cqw] font-extrabold text-[#062c20]">Acertou</em>' },
+  win: { li:'is-hit is-win', label:'<em class="not-italic rounded-full bg-hit px-[.9cqw] text-[1.3cqw] font-extrabold text-[#062c20]">Venceu</em>' },
+  miss: { li:'is-miss', label:'<em class="not-italic rounded-full bg-[#b3324f] px-[.7cqw] text-[1.1cqw] font-extrabold text-white">Errou</em>' },
 };
 
-function stageMember(person, mark = '', size = 'regular') {
+function stageMember(person, mark, item) {
   const state = marks[mark];
-  return '<li class="member grid justify-items-center gap-[.3cqw] even:translate-y-[1.3cqw] [&_.avatar]:border-[.25cqw]! ' + memberSize[size] + (state ? ' ' + state.li : '') + '">'
-    + avatar(person) + '<span class="max-w-full truncate font-semibold">' + esc(person.name) + '</span>' + (state ? state.label : '') + '</li>';
+  return '<li class="member grid justify-items-center gap-[.35cqw] [&_.avatar]:border-[.22cqw]! ' + item + (state ? ' ' + state.li : '') + '">'
+    + stageAvatar(person) + '<span class="max-w-full truncate font-bold">' + esc(person.name) + '</span>' + (state ? state.label : '') + '</li>';
 }
 
 function teamStage(game, teams) {
@@ -123,38 +140,42 @@ function teamStage(game, teams) {
   const winner = round?.outcome?.type === 'winner' ? round.outcome.player : '';
   const side = (team, key, index) => {
     const people = members(team);
+    const grid = memberGrid(people.length);
     const mark = person => scene !== 'result' ? '' : person.id === winner ? 'win' : status.get(person.id)?.correct ? 'hit' : 'miss';
     // Final: só a equipe vencedora fica com fundo colorido; a perdedora apaga (sem cor, opaca).
     const standing = scene !== 'final' || leader === -1 ? '' : leader === index ? ' is-champion ' + tone[key].panel : ' is-loser';
-    return '<div class="side grid min-w-0 grid-rows-[auto_1fr] justify-items-center gap-[2cqw] rounded-[2cqw] p-[1cqw]' + standing + '" data-team="' + esc(team.id) + '">' + (showScore
-      ? '<div class="team-box grid w-full max-w-[26cqw] justify-items-center rounded-[1.3cqw] border-[.25cqw] px-[1.5cqw] py-[.6cqw] ' + tone[key].box + '">'
-        + title(team, key, 'text-[2.8cqw]') + '<b class="score font-display text-[4.4cqw] font-normal tabular-nums" data-score="' + scores[index] + '">' + scores[index] + '</b>'
-        + '<span class="text-[1.4cqw] text-haze">pontos</span></div>'
-      : title(team, key))
-      + '<ul class="cloud m-0 list-none p-0 flex flex-wrap content-center justify-center gap-y-[1.6cqw] ' + (people.length > 6 ? 'gap-x-[1cqw] ' : 'gap-x-[1.6cqw] ') + tone[key].ring + '">'
-      + people.map(person => stageMember(person, mark(person), people.length > 6 ? 'compact' : 'regular')).join('') + '</ul></div>';
+    return '<div class="side side-' + key + ' relative z-[1] grid min-w-0 content-start justify-items-center gap-[2.6cqw] rounded-[2cqw] p-[1cqw]' + standing + '" data-team="' + esc(team.id) + '">'
+      + '<div class="team-box grid w-full max-w-[28cqw] justify-items-center gap-[.2cqw] rounded-[1.2cqw] border-[.2cqw] px-[1.5cqw] py-[1.2cqw] ' + tone[key].box + '">'
+      + title(team, key, 'text-[3.6cqw]')
+      + (showScore ? '<b class="score font-display text-[4cqw] font-normal leading-none tabular-nums" data-score="' + scores[index] + '">' + scores[index] + '</b><span class="text-[1.3cqw] text-haze">pontos</span>' : '')
+      + '</div><ul class="cloud m-0 grid list-none justify-center gap-x-[.7cqw] gap-y-[1.6cqw] p-0 ' + grid.cols + ' ' + tone[key].ring + '">'
+      + people.map(person => stageMember(person, mark(person), grid.item)).join('') + '</ul></div>';
   };
-  // Sombra da logo só na apresentação; pergunta e resultados mostram a logo limpa.
-  let core = logo('stage-logo w-[19cqw]!' + (scene === 'intro' ? '' : ' filter-none!'));
-  if (scene === 'intro') core += '<p class="text-[1.5cqw]! text-haze">' + modes[game.mode] + '</p><h2 class="text-[2.4cqw]! font-extrabold">' + esc(game.title) + '</h2>';
+  // Logo pousa no degrau do raio; sombra só na apresentação.
+  let core = logo('stage-logo w-[20cqw]!' + (scene === 'intro' ? '' : ' filter-none!'));
+  let caption = '';
+  if (scene === 'intro') caption = '<p class="text-[1.4cqw] text-haze">' + modes[game.mode] + '</p><p class="text-[2.2cqw] font-extrabold">' + esc(game.title) + '</p>';
   if (scene === 'result') {
-    core += '<p class="text-[1.5cqw]! text-haze">Resposta correta</p><p class="correct-answer text-[3.4cqw]! font-extrabold leading-tight text-hit">' + esc(round.options[round.correct]) + '</p>';
+    caption = '<p class="text-[1.4cqw] text-haze">Resposta correta</p><p class="correct-answer text-[3.2cqw] font-extrabold leading-tight text-hit">' + esc(round.options[round.correct]) + '</p>';
     const outcome = round.outcome;
     if (outcome?.type === 'winner') {
       const person = game.roster.find(person => person.id === outcome.player);
-      core += '<p class="text-[2.4cqw]! font-extrabold text-ink">Vitória de ' + esc(person.name) + '</p><p class="text-[1.5cqw]! text-haze">'
+      caption += '<p class="text-[2.2cqw] font-extrabold">Vitória de ' + esc(person.name) + '</p><p class="text-[1.4cqw] text-haze">'
         + esc(teamName(game, person.team)) + ', em ' + timeText(outcome.elapsed) + '</p>';
-    } else if (outcome?.type === 'tie') core += '<p class="text-[2.4cqw]! font-extrabold text-ink">Empate em ' + timeText(outcome.elapsed) + '</p>';
-    else if (outcome) core += '<p class="text-[2.4cqw]! font-extrabold text-haze">Sem vencedor</p>';
+    } else if (outcome?.type === 'tie') caption += '<p class="text-[2.2cqw] font-extrabold">Empate em ' + timeText(outcome.elapsed) + '</p>';
+    else if (outcome) caption += '<p class="text-[2.2cqw] font-extrabold text-haze">Sem vencedor</p>';
   }
   if (scene === 'final') {
-    core += '<p class="text-[1.5cqw]! text-haze">Resultado final</p><p class="final-call font-display text-[3.6cqw]! uppercase leading-none ' + (leader === -1 ? '' : tone[leader ? 'b' : 'a'].text) + '">'
+    caption = '<p class="text-[1.4cqw] text-haze">Resultado final</p><p class="final-call font-display text-[3.4cqw] uppercase leading-none ' + (leader === -1 ? '' : tone[leader ? 'b' : 'a'].text) + '">'
       + (leader === -1 ? 'Empate' : 'Vitória de ' + esc(teams[leader].name)) + '</p>';
   }
-  return '<section class="' + shell + ' grid-cols-[minmax(0,1fr)_22cqw_minmax(0,1fr)]! px-[3.5cqw]! py-[3cqw]!">' + side(teams[0], 'a', 0)
-    + '<div class="stage-center relative grid place-items-center">' + bolt
-    + '<div class="stage-core relative grid justify-items-center gap-[.8cqw] p-[1.5cqw]">' + core + '</div></div>'
-    + side(teams[1], 'b', 1) + '</section>';
+  // A legenda fica numa placa escura para continuar legível sobre a lâmina inferior do raio.
+  if (caption) core += '<div class="caption grid justify-items-center gap-[.3cqw] rounded-[1.2cqw] bg-stage/85 px-[1.6cqw] py-[.9cqw] text-center [&_p]:m-0">' + caption + '</div>';
+  return '<section class="' + shell + ' scene-' + scene + ' grid-cols-[minmax(0,1fr)_24cqw_minmax(0,1fr)]! px-[3cqw]! py-[3cqw]!">' + bolt
+    + side(teams[0], 'a', 0)
+    + '<div class="stage-center relative z-[1] grid content-start justify-items-center pt-[15.5cqw]">'
+    + '<div class="stage-core grid justify-items-center gap-[1cqw]">' + core + '</div></div>'
+    + side(teams[1], 'b', 1) + '<div class="flash" aria-hidden="true"></div></section>';
 }
 
 function ledContent(game) {
