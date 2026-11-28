@@ -9,6 +9,24 @@ let noticeTimer;
 let skew = 0;
 const letters = 'ABCD';
 
+// Ícones desenhados (traço único de 2.5, cantos arredondados) no lugar de caracteres ✓ ✕ ….
+const paths = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  cross: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  wait: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>',
+  clock: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5M12 2.5v3"/>',
+};
+
+export function icon(name, label = '') {
+  return '<svg class="icon icon-' + name + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"'
+    + (label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true"') + '>' + paths[name] + '</svg>';
+}
+
+// Carimbo "Tempo esgotado": entra uma vez quando o prazo acaba sem todas as respostas.
+export function timeUp(className = '') {
+  return '<div class="time-up ' + className + '" role="status"><span>' + icon('clock') + 'Tempo esgotado</span></div>';
+}
+
 export function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 }
@@ -99,6 +117,7 @@ export function updateTimers() {
     progress.value = left;
     value.textContent = Math.ceil(left / 1000) + ' s';
     value.classList.toggle('urgent', left <= 5000);
+    node.classList.toggle('bomb', left > 0 && left <= 3000);
     if (!left) document.querySelectorAll('button[data-choice]').forEach(button => { button.disabled = true; });
   }
   for (const node of document.querySelectorAll('.timer-ring[data-deadline]')) {
@@ -107,6 +126,7 @@ export function updateTimers() {
     node.style.setProperty('--left', String(total ? left / total : 0));
     node.querySelector('b').textContent = String(Math.ceil(left / 1000));
     node.classList.toggle('urgent', left <= 5000);
+    node.classList.toggle('bomb', left > 0 && left <= 3000);
   }
 }
 
@@ -114,11 +134,13 @@ export function options(round, interact = false) {
   return '<div class="answer-grid">' + round.options.map((option, index) => {
     const selected = round.myAnswer?.choice === index;
     const correct = round.correct === index;
-    const wrong = selected && round.correct !== null && !correct;
-    const tone = correct ? ' correct' : wrong ? ' wrong' : selected ? ' selected' : '';
+    const revealed = round.correct !== null;
+    const wrong = selected && revealed && !correct;
+    // Após a liberação, a alternativa certa cresce e as outras recuam.
+    const tone = correct ? ' correct' : wrong ? ' wrong' : selected ? ' selected' : revealed ? ' dim' : '';
     const tag = interact ? 'button' : 'div';
     return '<' + tag + ' class="option' + tone + '"' + (interact ? ' type="button" data-choice="' + index + '"' : '')
-      + '><b>' + letters[index] + '</b><span>' + esc(option) + (correct ? ' ✓' : wrong ? ' ✕' : '') + '</span></' + tag + '>';
+      + '><b>' + letters[index] + '</b><span>' + esc(option) + '</span>' + (correct ? icon('check', 'Resposta correta') : wrong ? icon('cross', 'Resposta incorreta') : '') + '</' + tag + '>';
   }).join('') + '</div>';
 }
 

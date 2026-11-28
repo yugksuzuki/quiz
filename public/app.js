@@ -1,5 +1,5 @@
 import { startAdmin } from './admin.js';
-import { app, api, esc, inform, logo, topbar, loginPage, modes, avatar, teamName, timer, updateTimers, options, scoreList, timeText, qr, stableKey } from './ui.js';
+import { app, api, esc, inform, logo, topbar, loginPage, modes, avatar, teamName, timer, updateTimers, options, scoreList, timeText, qr, stableKey, icon, timeUp } from './ui.js';
 
 const mode = location.pathname.split('/')[1];
 const pinned = new URLSearchParams(location.search).get('partida') || '';
@@ -55,8 +55,8 @@ function teamScore(game, team) {
 
 // Cores de cada lado do telão (Equipe A à esquerda em ciano, Equipe B à direita em magenta).
 const tone = {
-  a: { text:'text-team-a', ring:'[&_.avatar]:border-team-a!', box:'border-team-a bg-team-a-deep', pill:'border-team-a text-team-a' },
-  b: { text:'text-team-b-soft', ring:'[&_.avatar]:border-team-b!', box:'border-team-b bg-team-b-deep', pill:'border-team-b text-team-b-soft' },
+  a: { text:'text-team-a', ring:'[&_.avatar]:border-team-a!', box:'border-team-a bg-team-a-deep', pill:'border-team-a text-team-a', panel:'bg-team-a/15 outline-[.25cqw] outline-team-a/60' },
+  b: { text:'text-team-b-soft', ring:'[&_.avatar]:border-team-b!', box:'border-team-b bg-team-b-deep', pill:'border-team-b text-team-b-soft', panel:'bg-team-b/15 outline-[.25cqw] outline-team-b/60' },
 };
 
 // Equipes com mais de 6 jogadores usam fotos menores, 4 por linha, para caber até 10 na tela.
@@ -65,13 +65,17 @@ const memberSize = {
   compact: 'w-[7cqw] [&_.avatar]:size-[4.8cqw]! [&_.avatar]:text-[1.8cqw]! [&_span]:text-[1.15cqw]',
 };
 
+// Marcas do resultado: quem acertou ou venceu cresce; quem errou recua e perde a cor.
+const marks = {
+  hit: { li:'is-hit', label:'<em class="not-italic rounded-full bg-hit px-[.7cqw] text-[1.2cqw] font-extrabold text-[#062c20]">Acertou</em>' },
+  win: { li:'is-hit is-win', label:'<em class="not-italic rounded-full bg-hit px-[.9cqw] text-[1.4cqw] font-extrabold text-[#062c20]">Venceu</em>' },
+  miss: { li:'is-miss', label:'<em class="not-italic rounded-full bg-[#b3324f] px-[.7cqw] text-[1.2cqw] font-extrabold text-white">Errou</em>' },
+};
+
 function stageMember(person, mark = '', size = 'regular') {
-  const state = mark === 'hit' ? ' [&_.avatar]:border-hit! [&_.avatar]:shadow-[0_0_1.4cqw_#4aedaa99]'
-    : mark === 'miss' ? ' [&_.avatar]:border-miss! [&_.avatar]:grayscale [&_.avatar]:brightness-50' : '';
-  const label = mark === 'hit' ? '<em class="not-italic rounded-full bg-hit px-[.7cqw] text-[1.2cqw] font-extrabold text-[#062c20]">Acertou</em>'
-    : mark === 'miss' ? '<em class="not-italic rounded-full bg-[#b3324f] px-[.7cqw] text-[1.2cqw] font-extrabold text-white">Errou</em>' : '';
-  return '<li class="member grid justify-items-center gap-[.3cqw] even:translate-y-[1.3cqw] [&_.avatar]:border-[.25cqw]! ' + memberSize[size] + state + '">'
-    + avatar(person) + '<span class="max-w-full truncate font-semibold">' + esc(person.name) + '</span>' + label + '</li>';
+  const state = marks[mark];
+  return '<li class="member grid justify-items-center gap-[.3cqw] even:translate-y-[1.3cqw] [&_.avatar]:border-[.25cqw]! ' + memberSize[size] + (state ? ' ' + state.li : '') + '">'
+    + avatar(person) + '<span class="max-w-full truncate font-semibold">' + esc(person.name) + '</span>' + (state ? state.label : '') + '</li>';
 }
 
 function teamStage(game, teams) {
@@ -96,55 +100,61 @@ function teamStage(game, teams) {
           const answered = status.get(person.id)?.answered;
           return '<li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[.9cqw] [&_.avatar]:text-[1.3cqw]!">' + avatar(person)
             + '<span class="truncate text-start text-[1.45cqw] font-semibold [direction:ltr]">' + esc(person.name) + '</span>'
-            + '<i class="w-[2.4cqw] text-center text-[1.9cqw] font-extrabold not-italic ' + (answered ? 'text-hit' : 'animate-pulse text-haze') + '" aria-label="'
-            + (answered ? 'Respondeu' : 'Aguardando') + '">' + (answered ? '✓' : '…') + '</i></li>';
+            + '<i class="grid w-[2.4cqw] place-items-center not-italic [&_svg]:size-[2.1cqw] ' + (answered ? 'text-hit' : 'animate-pulse text-haze') + '">'
+            + icon(answered ? 'check' : 'wait', answered ? 'Respondeu' : 'Aguardando') + '</i></li>';
         }).join('') + '</ul></div>';
     };
+    const expired = game.phase !== 'open' && round.answered < round.total;
     const clock = game.phase === 'open'
       ? '<div class="timer-ring" data-start="' + round.start + '" data-deadline="' + round.deadline + '"><b></b><span>tempo</span></div>'
-      : '<div class="timer-ring closed"><b>0</b><span>encerrado</span></div>';
+      : '<div class="timer-ring closed"><b>0</b><span>' + (expired ? 'esgotado' : 'encerrado') + '</span></div>';
     return '<section class="' + shell + ' grid-cols-[20cqw_minmax(0,1fr)_20cqw]! px-[3cqw]! py-[2.4cqw]!">' + column(teams[0], 'a')
-      + '<div class="stage-main grid min-w-0 content-center justify-items-center gap-[1.8cqw]">'
+      + '<div class="stage-main relative grid min-w-0 content-center justify-items-center gap-[1.6cqw]">'
       + '<div class="flex items-center gap-[1.2cqw] font-display text-[3.4cqw] uppercase [&_img]:w-[5.5cqw]!">' + logo() + '<span>Quiz na Área</span></div>'
       + '<h1 class="text-[3.6cqw]! font-extrabold leading-tight tracking-tight">' + esc(round.prompt) + '</h1>'
-      + '<div class="w-full [&_.option]:text-[2.3cqw]!">' + options(round) + '</div>' + clock + '</div>'
+      + '<div class="w-full [&_.answer-grid]:gap-[1.3cqw]! [&_.option]:min-h-[6.4cqw]! [&_.option]:text-[2.9cqw]! [&_.option_b]:text-[2.4cqw]">' + options(round) + '</div>' + clock
+      + (expired ? timeUp('on-stage') : '') + '</div>'
       + column(teams[1], 'b') + '</section>';
   }
 
   const showScore = scene === 'result' || scene === 'final';
-  const side = (team, key) => {
+  const scores = teams.map(team => teamScore(game, team));
+  const leader = scores[0] === scores[1] ? -1 : scores[0] > scores[1] ? 0 : 1;
+  const winner = round?.outcome?.type === 'winner' ? round.outcome.player : '';
+  const side = (team, key, index) => {
     const people = members(team);
-    const mark = person => scene !== 'result' ? '' : status.get(person.id)?.correct ? 'hit' : 'miss';
-    const score = teamScore(game, team);
-    return '<div class="side grid min-w-0 grid-rows-[auto_1fr] justify-items-center gap-[2cqw]" data-team="' + esc(team.id) + '">' + (showScore
+    const mark = person => scene !== 'result' ? '' : person.id === winner ? 'win' : status.get(person.id)?.correct ? 'hit' : 'miss';
+    // Final: só a equipe vencedora fica com fundo colorido; a perdedora apaga (sem cor, opaca).
+    const standing = scene !== 'final' || leader === -1 ? '' : leader === index ? ' is-champion ' + tone[key].panel : ' is-loser';
+    return '<div class="side grid min-w-0 grid-rows-[auto_1fr] justify-items-center gap-[2cqw] rounded-[2cqw] p-[1cqw]' + standing + '" data-team="' + esc(team.id) + '">' + (showScore
       ? '<div class="team-box grid w-full max-w-[26cqw] justify-items-center rounded-[1.3cqw] border-[.25cqw] px-[1.5cqw] py-[.6cqw] ' + tone[key].box + '">'
-        + title(team, key, 'text-[2.8cqw]') + '<b class="score font-display text-[4.4cqw] font-normal tabular-nums" data-score="' + score + '">' + score + '</b>'
+        + title(team, key, 'text-[2.8cqw]') + '<b class="score font-display text-[4.4cqw] font-normal tabular-nums" data-score="' + scores[index] + '">' + scores[index] + '</b>'
         + '<span class="text-[1.4cqw] text-haze">pontos</span></div>'
       : title(team, key))
       + '<ul class="cloud m-0 list-none p-0 flex flex-wrap content-center justify-center gap-y-[1.6cqw] ' + (people.length > 6 ? 'gap-x-[1cqw] ' : 'gap-x-[1.6cqw] ') + tone[key].ring + '">'
       + people.map(person => stageMember(person, mark(person), people.length > 6 ? 'compact' : 'regular')).join('') + '</ul></div>';
   };
-  let core = logo('stage-logo w-[19cqw]!');
+  // Sombra da logo só na apresentação; pergunta e resultados mostram a logo limpa.
+  let core = logo('stage-logo w-[19cqw]!' + (scene === 'intro' ? '' : ' filter-none!'));
   if (scene === 'intro') core += '<p class="text-[1.5cqw]! text-haze">' + modes[game.mode] + '</p><h2 class="text-[2.4cqw]! font-extrabold">' + esc(game.title) + '</h2>';
   if (scene === 'result') {
-    core += '<p class="text-[1.4cqw]! text-haze">Resposta correta</p><p class="text-[2.4cqw]! font-extrabold text-hit">' + esc(round.options[round.correct]) + '</p>';
+    core += '<p class="text-[1.5cqw]! text-haze">Resposta correta</p><p class="correct-answer text-[3.4cqw]! font-extrabold leading-tight text-hit">' + esc(round.options[round.correct]) + '</p>';
     const outcome = round.outcome;
     if (outcome?.type === 'winner') {
       const person = game.roster.find(person => person.id === outcome.player);
-      core += '<p class="text-[2.2cqw]! font-extrabold text-team-a">Vitória de ' + esc(person.name) + '</p><p class="text-[1.4cqw]! text-haze">'
+      core += '<p class="text-[2.4cqw]! font-extrabold text-ink">Vitória de ' + esc(person.name) + '</p><p class="text-[1.5cqw]! text-haze">'
         + esc(teamName(game, person.team)) + ', em ' + timeText(outcome.elapsed) + '</p>';
-    } else if (outcome?.type === 'tie') core += '<p class="text-[2.2cqw]! font-extrabold text-team-a">Empate em ' + timeText(outcome.elapsed) + '</p>';
-    else if (outcome) core += '<p class="text-[2.2cqw]! font-extrabold text-haze">Sem vencedor</p>';
+    } else if (outcome?.type === 'tie') core += '<p class="text-[2.4cqw]! font-extrabold text-ink">Empate em ' + timeText(outcome.elapsed) + '</p>';
+    else if (outcome) core += '<p class="text-[2.4cqw]! font-extrabold text-haze">Sem vencedor</p>';
   }
   if (scene === 'final') {
-    const [a, b] = teams.map(team => teamScore(game, team));
-    core += '<p class="text-[1.5cqw]! text-haze">Resultado final</p><p class="font-display text-[3.4cqw]! uppercase">'
-      + (a === b ? 'Empate' : 'Vitória de ' + esc((a > b ? teams[0] : teams[1]).name)) + '</p>';
+    core += '<p class="text-[1.5cqw]! text-haze">Resultado final</p><p class="final-call font-display text-[3.6cqw]! uppercase leading-none ' + (leader === -1 ? '' : tone[leader ? 'b' : 'a'].text) + '">'
+      + (leader === -1 ? 'Empate' : 'Vitória de ' + esc(teams[leader].name)) + '</p>';
   }
-  return '<section class="' + shell + ' grid-cols-[minmax(0,1fr)_22cqw_minmax(0,1fr)]! px-[3.5cqw]! py-[3cqw]!">' + side(teams[0], 'a')
+  return '<section class="' + shell + ' grid-cols-[minmax(0,1fr)_22cqw_minmax(0,1fr)]! px-[3.5cqw]! py-[3cqw]!">' + side(teams[0], 'a', 0)
     + '<div class="stage-center relative grid place-items-center">' + bolt
-    + '<div class="stage-core relative grid justify-items-center gap-[.8cqw] rounded-full p-[1.5cqw] bg-[radial-gradient(circle,#090e21_58%,transparent_72%)]">' + core + '</div></div>'
-    + side(teams[1], 'b') + '</section>';
+    + '<div class="stage-core relative grid justify-items-center gap-[.8cqw] p-[1.5cqw]">' + core + '</div></div>'
+    + side(teams[1], 'b', 1) + '</section>';
 }
 
 function ledContent(game) {
@@ -168,7 +178,7 @@ function ledContent(game) {
   if (scene === 'standby') return '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Aguardando a próxima rodada</p></div></section>';
   if (scene === 'question') {
     return '<section class="scene">' + head('Rodada ' + game.roundNumber) + '<div class="scene-content"><h1>' + esc(round.prompt) + '</h1>'
-      + options(round) + (game.phase === 'open' ? timer(round) : '<p>Respostas encerradas</p>') + '</div></section>';
+      + options(round) + (game.phase === 'open' ? timer(round) : round.answered < round.total ? timeUp('on-stage') : '<p>Respostas encerradas</p>') + '</div></section>';
   }
   const outcome = round?.outcome;
   let result = '';
@@ -243,15 +253,15 @@ function playerContent(game) {
   const canAnswer = phase === 'open' && !round.myAnswer && !working;
   let feedback = '';
   if (round.correct !== null) {
-    if (!round.myAnswer) feedback = '<p class="feedback wrong">Tempo esgotado</p>';
-    else if (round.myAnswer.choice === round.correct) feedback = '<p class="feedback correct">✓ Você acertou · +10 pontos</p>';
-    else feedback = '<p class="feedback wrong">✕ Resposta incorreta</p>';
+    if (!round.myAnswer) feedback = '<p class="feedback wrong">' + icon('clock') + 'Tempo esgotado</p>';
+    else if (round.myAnswer.choice === round.correct) feedback = '<p class="feedback correct">' + icon('check') + 'Você acertou, +10 pontos</p>';
+    else feedback = '<p class="feedback wrong">' + icon('cross') + 'Resposta incorreta</p>';
     feedback += '<p class="muted">Aguardando a próxima pergunta.</p>';
-  } else if (round.myAnswer) feedback = '<p class="feedback">✓ Resposta registrada</p>';
-  else if (phase === 'closed') feedback = '<p class="feedback wrong">Tempo esgotado</p>';
-  return '<section class="card stack player-question flex-1 content-center"><span class="text-sm font-semibold text-team-a">Rodada ' + game.roundNumber + '</span>'
+  } else if (round.myAnswer) feedback = '<p class="feedback">' + icon('check') + 'Resposta registrada</p>';
+  else if (phase === 'closed') feedback = timeUp('on-card');
+  return '<section class="card stack player-question relative flex-1 content-center overflow-hidden"><span class="text-sm font-semibold text-team-a">Rodada ' + game.roundNumber + '</span>'
     + '<h1>' + esc(round.prompt) + '</h1>' + (phase === 'open' ? timer(round) : '')
-    + '<div class="[&_.option]:min-h-[clamp(88px,16dvh,190px)]! [&_.option]:text-[clamp(1.1rem,2.6vw,1.7rem)]! [&_.option_b]:text-[1.1em]">' + options(round, canAnswer) + '</div>'
+    + '<div class="[&_.option]:min-h-[clamp(60px,9dvh,100px)]! sm:[&_.option]:min-h-[clamp(88px,16dvh,190px)]! [&_.option]:text-[clamp(1.3rem,3.6vw,2.3rem)]! [&_.option_b]:text-[1.1em]">' + options(round, canAnswer) + '</div>'
     + '<div role="status" aria-live="polite">' + feedback + '</div></section>' + profile;
 }
 

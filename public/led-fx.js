@@ -78,8 +78,8 @@ export function enterScene(root, scene, previousScores) {
   if (reduced.matches || !root) return;
   const pick = selector => [...root.querySelectorAll(selector)];
   const timeline = gsap.timeline({ defaults: { ease: 'power3.out' } });
-  // Garantia para o telão: o conteúdo nunca fica escondido mais que 2,5 s.
-  setTimeout(() => timeline.progress(1), 2500);
+  // Garantia para o telão: nenhuma entrada passa de 3 s, mesmo em computador lento.
+  setTimeout(() => timeline.progress(1), 3000);
   const bolt = root.querySelector('.bolt path');
   if (bolt) {
     const length = bolt.getTotalLength();
@@ -109,5 +109,15 @@ export function enterScene(root, scene, previousScores) {
     });
     timeline.from(pick('.member'), { scale: 0.6, opacity: 0, duration: 0.45, stagger: 0.05, ease: 'back.out(2)' }, 0.3);
     timeline.from(root.querySelector('.stage-core'), { opacity: 0, duration: 0.6 }, 0.2);
+    // Destaque de quem acertou/venceu: um segundo impulso depois da entrada.
+    timeline.from(pick('.member.is-hit .avatar'), { scale: 0.7, duration: 0.5, stagger: 0.04, ease: 'back.out(3)' }, 0.9);
+  }
+  if (scene === 'final') {
+    // Os dois lados entram coloridos; depois da contagem, a equipe perdedora apaga.
+    const loser = root.querySelector('.side.is-loser');
+    if (loser) timeline.fromTo(loser, { opacity: 1, filter: 'grayscale(0)' }, { opacity: 0.32, filter: 'grayscale(1)', duration: 0.9, ease: 'power2.inOut' }, 1.5);
+    const champion = root.querySelector('.side.is-champion');
+    if (champion) timeline.from(champion, { backgroundColor: 'rgba(0,0,0,0)', duration: 0.8 }, 1.5);
+    timeline.from(root.querySelector('.final-call'), { scale: 1.6, opacity: 0, duration: 0.7, ease: 'back.out(2)' }, 1.6);
   }
 }

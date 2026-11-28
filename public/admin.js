@@ -124,6 +124,19 @@ function releaseForm() {
       + '</select></label>' : '') + '<div>' + button('Liberar pergunta', 'submit', 'primary') + '</div></form>';
 }
 
+// Após o encerramento: começar outra partida em outro modo, reaproveitando equipes e jogadores.
+function replayCard() {
+  if (game.phase !== 'final') return '';
+  const teams = game.teams.length && game.roster.some(person => person.team);
+  return '<section class="card stack" id="replay"><div><h2>Alterar a jogabilidade</h2><p class="muted">A partida encerrada fica salva no histórico. A próxima começa do zero, no modo que você escolher.</p></div>'
+    + '<form class="stack" data-form="replay"><div class="fields"><label>Modo de jogo<select name="mode">'
+    + Object.entries(modes).map(([id, label]) => '<option value="' + id + '"' + (id === game.mode ? ' selected' : '') + '>' + label + '</option>').join('')
+    + '</select></label><label>Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label></div>'
+    + (teams ? '<label class="check"><input type="checkbox" name="keep" checked> Manter as equipes e os jogadores desta partida</label>'
+      + '<p class="muted small-note">No Easy os jogadores entram pelo QR Code, então as equipes não são copiadas.</p>' : '')
+    + '<div>' + button('Criar nova partida', 'submit', 'primary') + '</div></form></section>';
+}
+
 function liveMain() {
   if (game.phase === 'setup') return '<section class="card stack"><h2>Pronto para começar?</h2><p class="muted">Finalize a preparação e libere a apresentação no LED.</p><div>'
     + button('Iniciar quiz', 'start', 'primary') + '</div></section>';
@@ -148,7 +161,7 @@ function liveMain() {
   return '<div class="stack"><section class="card stack"><div class="row between"><h2>Controle ao vivo</h2><span class="pill">' + phases[game.phase] + '</span></div>'
     + '<p class="muted">No LED · ' + scenes[game.scene] + '</p>' + drawForm()
     + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
-    + releaseForm() + '<div class="row">' + controls.join('') + '</div></section>'
+    + releaseForm() + '<div class="row">' + controls.join('') + '</div></section>' + replayCard()
     + (round ? '<section class="card stack"><div class="row between"><span class="eyebrow">Rodada ' + game.roundNumber + '</span><span class="pill">'
       + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
       + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
@@ -256,6 +269,19 @@ async function handleForm(event) {
   const submit = form.querySelector('[data-action=submit]');
   submit.disabled = true;
   try {
+    if (action === 'replay') {
+      const result = await api('admin/games', { mode:input.mode, title:input.title });
+      if (input.keep && input.mode !== 'easy') {
+        try {
+          await api('admin/' + result.id, { action:'import', source:game.id });
+        } catch (error) {
+          // A nova partida já existe; avisa o motivo (ex.: limite de 10 por equipe no Padrão Live) e segue para ajustar.
+          inform('Partida criada sem as equipes: ' + error.message, true);
+        }
+      }
+      location.assign('/admin?partida=' + result.id);
+      return;
+    }
     if (action === 'create') {
       const result = await api('admin/games', input);
       location.assign('/admin?partida=' + result.id);

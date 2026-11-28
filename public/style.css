@@ -131,7 +131,7 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 .scene .qr-box { gap:1.15cqw; }
 .scene .qr-box b { font-size:1.65cqw; }
 .scene .answer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.1cqw; }
-.scene .option { font-size:2.2cqw; border-radius:.8cqw; padding:.8cqw 1.15cqw; min-height:4.4cqw; gap:1.15cqw; }
+.scene .option { font-size:2.8cqw; border-radius:.8cqw; padding:.8cqw 1.15cqw; min-height:4.4cqw; gap:1.15cqw; }
 .scene .option b { border-radius:.5cqw; }
 .scene .timer-line { gap:1cqw; font-size:2.2cqw; }
 .scene .progress { height:.75cqw; }
@@ -174,3 +174,58 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 .player-foot { display:flex; align-items:center; gap:.75rem; padding:.7rem .9rem; border:1px solid var(--line); border-radius:12px; background:#0c1425; }
 .player-foot > span:not(.pill) { flex:1; min-width:0; font-size:1.05rem; overflow-wrap:anywhere; }
 .player-foot .pill { margin-left:auto; }
+
+/* Ícones desenhados */
+.icon { display:inline-block; flex:none; width:1.15em; height:1.15em; vertical-align:-.2em; }
+.feedback { display:flex; align-items:center; gap:.5rem; }
+.option > span { flex:1; }
+.option .icon { width:1.3em; height:1.3em; }
+.option.correct .icon { color:var(--green); }
+.option.wrong .icon { color:var(--red); }
+
+/* Resultado revelado: a alternativa certa cresce, as outras recuam */
+/* Sem transition: o GSAP também anima opacidade/transform no telão, e as duas brigariam. */
+@keyframes grow-correct { from { scale:1; } 60% { scale:1.09; } to { scale:1.05; } }
+@keyframes shrink-dim { from { scale:1; opacity:1; } to { scale:.96; opacity:.45; } }
+.option.correct { scale:1.05; z-index:1; box-shadow:0 .5rem 1.6rem -.6rem #4aedaa88; animation:grow-correct .55s cubic-bezier(.16,1,.3,1) both; }
+.option.dim { scale:.96; opacity:.45; animation:shrink-dim .4s ease both; }
+
+/* Quem acertou ou venceu cresce; quem errou recua (telão) */
+.member.is-hit { scale:1.16; z-index:1; }
+.member.is-win { scale:1.38; }
+.member.is-hit .avatar { border-color:var(--green)!important; }
+.member.is-miss { scale:.86; }
+.member.is-miss .avatar { border-color:var(--red)!important; filter:grayscale(1) brightness(.5); }
+
+/* Final: equipe vencedora em destaque, perdedora apagada */
+.side.is-champion { scale:1.03; }
+.side.is-loser { opacity:.32; filter:grayscale(1); }
+.side.is-champion .team-box { scale:1.08; }
+
+/* A linha em raio abre espaço para a logo (sem disco escuro atrás) */
+.stage-center .bolt { mask-image:linear-gradient(to bottom,#000 0 24%,transparent 30% 78%,#000 84% 100%); }
+
+/* Bomba: nos 3 s finais o cronômetro pulsa a cada segundo */
+@keyframes bomb { 0% { scale:1; rotate:0deg; } 18% { scale:1.28; rotate:-6deg; } 32% { scale:.94; rotate:5deg; } 46% { scale:1.08; rotate:-2deg; } 62%,100% { scale:1; rotate:0deg; } }
+.timer-ring.bomb { animation:bomb 1s cubic-bezier(.3,1.6,.5,1) infinite; box-shadow:0 0 0 .5cqw #ff809533; }
+.timer-ring.bomb::before { background:#2a0f1a; }
+.timer-line.bomb b { display:inline-block; animation:bomb 1s cubic-bezier(.3,1.6,.5,1) infinite; }
+.timer-line.bomb .progress::-webkit-progress-value { background:var(--red); }
+.timer-line.bomb .progress::-moz-progress-bar { background:var(--red); }
+
+/* Tempo esgotado: carimbo que bate uma vez e treme */
+@keyframes stamp { 0% { opacity:0; scale:2.6; rotate:-18deg; filter:blur(8px); } 55% { opacity:1; scale:.92; rotate:-5deg; filter:blur(0); } 70% { scale:1.04; } 100% { opacity:1; scale:1; rotate:-6deg; } }
+@keyframes stamp-shake { 0%,100% { translate:0 0; } 20% { translate:-.6% 0; } 40% { translate:.6% 0; } 60% { translate:-.3% 0; } 80% { translate:.3% 0; } }
+.time-up { position:absolute; inset:0; z-index:3; display:grid; place-items:center; pointer-events:none; animation:stamp-shake .35s ease .55s 1; }
+.time-up span { display:inline-flex; align-items:center; gap:.4em; white-space:nowrap; padding:.25em .7em; border:.12em solid var(--red); border-radius:.25em; color:#ffd6de; background:#3b0d1ccc;
+  font-family:"Anton","Impact",sans-serif; font-weight:400; text-transform:uppercase; letter-spacing:.04em; line-height:1.1; animation:stamp .6s cubic-bezier(.16,1,.3,1) both; }
+.time-up .icon { color:var(--red); }
+.time-up.on-stage { font-size:6cqw; }
+.time-up.on-stage::before { content:""; position:absolute; inset:-1cqw; border-radius:2cqw; background:#090e21b3; animation:fade-in .3s ease both; }
+.time-up.on-card { font-size:clamp(2rem,8vw,3.6rem); }
+.time-up.on-card::before { content:""; position:absolute; inset:0; background:#0b1124c4; border-radius:inherit; animation:fade-in .3s ease both; }
+.time-up span { position:relative; }
+@keyframes fade-in { from { opacity:0; } }
+label.check { display:flex; align-items:center; gap:.6rem; font-weight:600; }
+label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(--cyan); }
+.small-note { font-size:.875rem; }
