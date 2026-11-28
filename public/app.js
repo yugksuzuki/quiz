@@ -20,13 +20,67 @@ let misses = 0;
 // Modo leve: aparelho fraco, economia de dados ou internet lenta. Desliga o fundo 3D e os desfoques
 // e mantém o jogo fluido. Também pode ser forçado com ?leve=1 (ou desligado com ?leve=0) no endereço.
 const connection = navigator.connection || {};
+// Detecção automática: economia de dados, 2G/3G, pedido do sistema ou aparelho com poucos recursos.
+const autoLite = Boolean(connection.saveData) || /(^|-)2g$|^3g$/.test(connection.effectiveType || '')
+  || matchMedia('(prefers-reduced-data: reduce)').matches
+  || (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2
+  || ((navigator.hardwareConcurrency || 8) <= 4 && (navigator.deviceMemory || 8) <= 3);
+
+// Preferência de desempenho escolhida pela pessoa e guardada no aparelho:
+// auto (decide sozinho), economia (bateria e dados) ou maximo (todos os efeitos).
+// ?leve=1 / ?leve=0 no endereço continua forçando economia / máximo sem salvar.
+const PERFORMANCE_KEY = 'quiz-desempenho';
+const performanceModes = {
+  auto: { label: 'Automático', hint: 'Ajusta sozinho ao aparelho e à internet.' },
+  economia: { label: 'Economia de bateria e dados', hint: 'Menos animações e atualizações. Recomendado com internet ruim ou bateria baixa.' },
+  maximo: { label: 'Desempenho máximo', hint: 'Todos os efeitos, inclusive o fundo animado do telão.' },
+};
 const forced = new URLSearchParams(location.search).get('leve');
-const lite = forced !== null ? forced === '1'
-  : Boolean(connection.saveData) || /(^|-)2g$|^3g$/.test(connection.effectiveType || '')
-    || matchMedia('(prefers-reduced-data: reduce)').matches
-    || (navigator.hardwareConcurrency || 8) <= 2 || (navigator.deviceMemory || 8) <= 2
-    || ((navigator.hardwareConcurrency || 8) <= 4 && (navigator.deviceMemory || 8) <= 3);
-document.documentElement.classList.toggle('lite', lite);
+let preference = forced !== null ? (forced === '1' ? 'economia' : 'maximo') : readPerformance();
+let lite = false;
+let performanceOpen = false;
+
+function readPerformance() {
+  try {
+    const saved = localStorage.getItem(PERFORMANCE_KEY);
+    return Object.hasOwn(performanceModes, saved) ? saved : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+function applyPerformance() {
+  lite = preference === 'economia' || (preference === 'auto' && autoLite);
+  document.documentElement.classList.toggle('lite', lite);
+  document.documentElement.dataset.desempenho = preference;
+  if (!lite && document.getElementById('arena')) loadBackground();
+  window.dispatchEvent(new Event('quiz:performance'));
+}
+
+function choosePerformance(value) {
+  if (!Object.hasOwn(performanceModes, value)) return;
+  preference = value;
+  try { localStorage.setItem(PERFORMANCE_KEY, value); } catch {}
+  applyPerformance();
+  for (const node of document.querySelectorAll('[data-perf-current]')) node.textContent = currentPerformanceLabel();
+  inform(performanceModes[value].label + (value === 'auto' ? ' (' + (lite ? 'modo leve' : 'efeitos completos') + ' neste aparelho)' : '') + '.');
+}
+
+function currentPerformanceLabel() {
+  return preference === 'auto' ? (lite ? 'Auto: leve' : 'Auto') : preference === 'economia' ? 'Economia' : 'Máximo';
+}
+
+// Botão Desempenho na barra superior (jogador e telão). O estado aberto sobrevive às atualizações da tela.
+function performanceControl() {
+  return '<details class="perf"' + (performanceOpen ? ' open' : '') + '><summary class="button small" aria-label="Desempenho do aplicativo">'
+    + icon('gauge') + '<span data-perf-current>' + currentPerformanceLabel() + '</span></summary>'
+    + '<fieldset class="perf-menu"><legend>Desempenho do aplicativo</legend>'
+    + Object.entries(performanceModes).map(([value, mode]) => '<label><input type="radio" name="perf" value="' + value + '"'
+      + (preference === value ? ' checked' : '') + '><span><strong>' + mode.label + '</strong><small>' + mode.hint + '</small></span></label>').join('')
+    + '</fieldset></details>';
+}
+
+applyPerformance();
 
 // Aviso discreto de conexão: aparece depois de 2 falhas seguidas e some ao reconectar.
 function connectionStatus(online) {
@@ -52,15 +106,20 @@ function home() {
     + '<a class="button primary" href="/jogador">Entrar como jogador</a></div><div class="hero-art">' + logo() + '</div></section></main>';
 }
 
+// Fundo 3D só fora do modo leve, e depois que a tela já apareceu. Carrega uma vez só.
+let backgroundLoading = false;
+function loadBackground() {
+  if (backgroundLoading) return;
+  backgroundLoading = true;
+  const idle = window.requestIdleCallback || (callback => setTimeout(callback, 600));
+  idle(() => import(bgUrl).then(bg => bg.startBackground(document.querySelector('.fx-canvas'))).catch(() => { backgroundLoading = false; }));
+}
+
 function setupLed() {
   if (document.getElementById('arena')) return;
   document.body.classList.add('led-page');
-  // Fundo 3D só em aparelhos que aguentam, e depois que a tela já apareceu.
-  if (!lite) {
-    const idle = window.requestIdleCallback || (callback => setTimeout(callback, 600));
-    idle(() => import(bgUrl).then(bg => bg.startBackground(document.querySelector('.fx-canvas'))).catch(() => {}));
-  }
-  app.innerHTML = topbar('<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
+  if (!lite) loadBackground();
+  app.innerHTML = topbar(performanceControl() + '<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
     + '<main class="led-wrap"><div class="arena" id="arena" aria-label="Transmissão do quiz"><canvas class="fx-canvas" aria-hidden="true"></canvas><div id="stage" class="stage-frame"></div></div></main>';
 }
 
@@ -254,7 +313,7 @@ function ledContent(game) {
   if (scene === 'intro') {
     const list = game.teams.map(team => '<span>' + esc(team.name) + '</span>').join('');
     return '<section class="scene single"><div class="intro-layout"><div class="intro-brand">' + logo('stage-logo')
-      + '<span class="eyebrow">' + modes[game.mode] + '</span><h1>' + esc(game.title) + '</h1>' + (list ? '<div class="stage-teams">' + list + '</div>' : '')
+      + '<span class="text-[1.8cqw] font-semibold text-team-a">' + modes[game.mode] + '</span><h1>' + esc(game.title) + '</h1>' + (list ? '<div class="stage-teams">' + list + '</div>' : '')
       + '</div>' + (game.mode === 'easy' ? '<div class="qr-box">' + qr(game.id) + '<b>Escaneie para jogar</b></div>' : '') + '</div></section>';
   }
   // Cabeçalho das cenas sem equipes: logo + título em texto normal (sem rótulo em caixa alta espaçada).
@@ -369,7 +428,7 @@ function playerContent(game) {
 
 function renderPlayer() {
   const name = app.querySelector('#join input')?.value || '';
-  app.innerHTML = topbar() + '<main class="wrap narrow flex min-h-[calc(100dvh-72px)] flex-col gap-4 pb-6!">' + playerContent(view) + '</main>';
+  app.innerHTML = topbar(performanceControl()) + '<main class="wrap narrow flex min-h-[calc(100dvh-72px)] flex-col gap-4 pb-6!">' + playerContent(view) + '</main>';
   const input = app.querySelector('#join input');
   if (input) input.value = name;
   updateTimers();
@@ -448,7 +507,7 @@ async function refresh(force = false) {
 // 3 s antes de começar ou depois de encerrar, 5 s com a tela em segundo plano;
 // sem conexão, espera cada vez mais (2, 4, 8 s) para não congestionar uma rede já ruim.
 function nextDelay() {
-  if (document.hidden) return 5000;
+  if (document.hidden) return lite ? 10000 : 5000;
   if (misses) return Math.min(8000, 1000 * 2 ** Math.min(misses, 3));
   return !view || ['setup', 'final'].includes(view.phase) ? 3000 : 1000;
 }
@@ -541,7 +600,29 @@ function startAudience() {
   }
 }
 
-setInterval(updateTimers, 130);
+// Contagem regressiva: 8 atualizações por segundo, ou 2 no modo leve (poupa bateria).
+(function tick() {
+  updateTimers();
+  setTimeout(tick, lite ? 500 : 130);
+})();
+
+// Escolha de desempenho: muda na hora, sem recarregar; fecha o menu ao escolher ou tocar fora.
+document.addEventListener('change', event => {
+  if (event.target.name !== 'perf') return;
+  performanceOpen = false;
+  event.target.closest('details')?.removeAttribute('open');
+  choosePerformance(event.target.value);
+});
+document.addEventListener('toggle', event => {
+  if (event.target.classList?.contains('perf')) performanceOpen = event.target.open;
+}, true);
+document.addEventListener('click', event => {
+  const menu = document.querySelector('details.perf[open]');
+  if (menu && !menu.contains(event.target)) {
+    menu.removeAttribute('open');
+    performanceOpen = false;
+  }
+});
 if (mode === 'admin') startAdmin();
 else if (mode === 'led' || mode === 'jogador') startAudience();
 else home();

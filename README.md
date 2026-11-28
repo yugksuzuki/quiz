@@ -79,3 +79,13 @@ Argumentos: jogadores, atraso em ms por consulta ao banco e número de rodadas. 
 ## Tempo por pergunta
 
 Todos os modos começam com 20 segundos e o tempo pode ser ajustado de 5 a 300 segundos na Preparação. Durante a partida, o campo **Tempo por pergunta** no Controle ao vivo muda o tempo entre uma pergunta e outra (vale a partir da próxima). Com internet ruim no local, use de 25 a 30 segundos.
+
+## Desempenho do aplicativo
+
+No jogador e no telão, o botão **Desempenho** na barra superior oferece três opções, guardadas no aparelho:
+
+- **Automático** (padrão): liga o modo leve sozinho com economia de dados, internet 2G/3G ou aparelho com poucos recursos.
+- **Economia de bateria e dados**: sem fundo 3D, desfoques e animações repetitivas; contagem regressiva atualizada 2 vezes por segundo e consultas a cada 10 s com a tela em segundo plano.
+- **Desempenho máximo**: todos os efeitos, inclusive o fundo animado do telão, mesmo em aparelhos simples.
+
+Com uma pergunta aberta o celular continua consultando o servidor a cada segundo em qualquer opção, para ninguém perder tempo de resposta. No endereço, `?leve=1` força a economia e `?leve=0` o máximo, sem salvar.

@@ -84,9 +84,25 @@ export function startBackground(canvas) {
     material.uniforms.drift.value += surgeLevel * delta * 0.5;
     material.uniforms.time.value = (now - start) / 1000;
     renderer.render(scene, camera);
-    if (!reduced.matches && !document.hidden) requestAnimationFrame(frame);
+    if (paused()) return;
+    requestAnimationFrame(frame);
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) requestAnimationFrame(frame); });
-  reduced.addEventListener('change', () => requestAnimationFrame(frame));
+  // Economia (modo leve), movimento reduzido ou tela em segundo plano: para de desenhar (poupa bateria).
+  const paused = () => reduced.matches || document.hidden || document.documentElement.classList.contains('lite');
+  let running = true;
+  const resume = () => {
+    if (paused()) {
+      running = false;
+      return;
+    }
+    if (!running) {
+      running = true;
+      last = performance.now();
+      requestAnimationFrame(frame);
+    }
+  };
+  window.addEventListener('quiz:performance', resume);
+  document.addEventListener('visibilitychange', resume);
+  reduced.addEventListener('change', resume);
   requestAnimationFrame(frame);
 }

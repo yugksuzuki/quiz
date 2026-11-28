@@ -290,3 +290,21 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 .lite .time-up span { animation-name:stamp-lite; }
 @keyframes stamp-lite { 0% { opacity:0; scale:1.8; rotate:-14deg; } 60% { opacity:1; scale:.95; rotate:-5deg; } 100% { opacity:1; scale:1; rotate:-6deg; } }
 .lite .hero-art::before, .lite .arena::before { mask-image:none; opacity:.5; }
+
+/* Botão Desempenho (jogador e telão) */
+.perf { position:relative; }
+.perf > summary { list-style:none; gap:.4rem; }
+.perf > summary::-webkit-details-marker { display:none; }
+.perf > summary .icon { width:1.15rem; height:1.15rem; }
+.perf[open] > summary { border-color:var(--cyan); }
+.perf-menu { position:absolute; right:0; top:calc(100% + .5rem); z-index:30; width:min(86vw,320px); margin:0; padding:.6rem; display:grid; gap:.35rem;
+  border:1px solid var(--line); border-radius:14px; background:#111a30; box-shadow:0 1rem 2rem -1rem #000c; }
+.perf-menu legend { float:left; width:100%; padding:.3rem .45rem .2rem; font-size:.85rem; font-weight:700; color:var(--muted); }
+.perf-menu legend + * { clear:both; }
+.perf-menu label { display:grid; grid-template-columns:auto 1fr; align-items:start; gap:.6rem; padding:.6rem .55rem; border-radius:10px; cursor:pointer; font-weight:600; }
+.perf-menu label:hover { background:#1a2540; }
+.perf-menu label:has(input:checked) { background:#0b2e40; outline:1px solid #48e2fd66; }
+.perf-menu input { width:1.1rem; height:1.1rem; min-height:0; margin-top:.15rem; accent-color:var(--cyan); }
+.perf-menu strong { display:block; font-size:.95rem; }
+.perf-menu small { display:block; margin-top:.15rem; color:var(--muted); font-weight:400; font-size:.82rem; line-height:1.35; }
+@media(max-width:580px) { .perf > summary span { display:none; } .perf > summary { padding:.45rem .55rem; } }
