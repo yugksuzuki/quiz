@@ -15,4 +15,4 @@
 
 ## Duelo 1x1
 
-O administrador pode reutilizar as equipes do último Padrão Live ou de outra partida salva. O sorteio é acionado pelo administrador e transmitido no LED. Cada equipe sorteia primeiro entre jogadores que ainda não participaram do ciclo atual. Os dois duelistas recebem a mesma pergunta. Se ambos acertarem, cada equipe recebe 10 pontos e o menor tempo registrado pelo servidor vence. Tempos iguais com dois acertos resultam em empate. Sem acertadores, o duelo termina sem vencedor.
+O administrador pode reutilizar as equipes do último Padrão Live ou de outra partida salva. O sorteio é acionado pelo administrador e transmitido no LED. Cada equipe sorteia primeiro entre jogadores que ainda não participaram do ciclo atual. Os dois duelistas recebem a mesma pergunta. Se ambos acertarem, cada equipe recebe 10 pontos e o menor tempo registrado pelo servidor vence. O tempo é registrado em décimos de segundo, e dois acertos no mesmo décimo resultam em empate. Sem acertadores, o duelo termina sem vencedor.

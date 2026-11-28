@@ -76,7 +76,9 @@ function rosterEditor() {
   const person = game.roster.find(person => person.id === editing);
   const forms = '<section class="card stack"><h2>Equipes</h2>' + importTeams() + '<form class="stack" data-form="addTeam"><label>Nome da equipe<input required name="name" maxlength="48"></label>'
     + '<div>' + button('Adicionar equipe', 'submit') + '</div></form>'
-    + (game.teams.length ? '<div class="row">' + game.teams.map(team => '<span class="pill">' + esc(team.name) + '</span>').join('') + '</div>' : '') + '</section>'
+    + (game.teams.length ? '<ul class="list">' + game.teams.map(team => '<li class="list-item"><div class="seg"><strong>' + esc(team.name)
+      + '</strong><span class="muted">' + game.roster.filter(person => person.team === team.id).length + ' jogador(es)</span></div>'
+      + button('Renomear', 'renameTeam', 'small', team.id) + button('Remover', 'removeTeam', 'small danger', team.id) + '</li>').join('') + '</ul>' : '') + '</section>'
     + '<section class="card stack"><div class="row between"><h2>Jogadores</h2><span class="pill">' + game.roster.length + (game.mode === 'live' ? ' / 20' : '') + '</span></div>'
     + '<form class="stack" data-form="' + (person ? 'editPlayer' : 'addPlayer') + '"><div class="fields"><label>Nome<input name="name" required maxlength="80" value="' + esc(person?.name) + '"></label>'
     + '<label>Equipe<select name="team">' + teamOptions(person?.team) + '</select></label><label class="span">Foto opcional<input type="file" name="photo" accept="image/*"></label></div>'
@@ -128,6 +130,7 @@ function liveMain() {
   const round = game.round;
   const drawn = game.drawn.map(id => game.roster.find(person => person.id === id)).filter(Boolean);
   const controls = [game.scene === 'neutral' ? button('Voltar à cena da rodada', 'restore') : button('Exibir tela neutra', 'neutral')];
+  if (game.phase === 'open') controls.unshift(button('Fechar respostas', 'close'));
   if (game.phase === 'closed') controls.unshift(button('Liberar resultado', 'reveal', 'primary'));
   if (game.phase === 'revealed' && (game.mode !== 'custom' || game.roundNumber < game.count)) {
     controls.unshift(button(game.mode === 'duel' ? 'Preparar próximo duelo' : 'Preparar próxima pergunta', 'next', 'primary'));
@@ -314,6 +317,13 @@ async function handleClick(event) {
   if (action === 'importLast' && game.roster.length && !confirm('Substituir os jogadores e equipes desta partida?')) return;
   if (['removePlayer','deleteBank','removeCustom'].includes(action) && !confirm('Confirma a exclusão?')) return;
   if (action === 'resetPlayer' && !confirm('Liberar este perfil para acesso em outro dispositivo?')) return;
+  if (action === 'removeTeam' && !confirm('Remover a equipe? Os jogadores dela ficam sem equipe.')) return;
+  if (action === 'close' && !confirm('Fechar as respostas agora? Quem não respondeu fica sem pontos.')) return;
+  let name;
+  if (action === 'renameTeam') {
+    name = prompt('Novo nome da equipe', teamName(game, value))?.trim();
+    if (!name) return;
+  }
   target.disabled = true;
   try {
     if (action === 'logout') {
@@ -323,7 +333,7 @@ async function handleClick(event) {
     }
     if (action === 'deleteBank') {
       metadata.questions = (await api('admin/questions', { remove:value })).questions;
-    } else if (!await send(action === 'importLast' ? 'import' : action, { id:value, source:value })) {
+    } else if (!await send(action === 'importLast' ? 'import' : action, { id:value, source:value, name })) {
       return;
     }
     render();

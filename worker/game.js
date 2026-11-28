@@ -5,6 +5,8 @@ export const MODES = {
   duel: 'Duelo 1x1',
 };
 
+export const TIME_STEP = 100;
+
 export class RuleError extends Error {
   constructor(message, status = 409) {
     super(message);
@@ -86,6 +88,20 @@ function operateSetup(game, action, body) {
     requireRule(!game.teams.some(team => team.name.toLowerCase() === name.toLowerCase()), 'Já existe uma equipe com esse nome.');
     game.teams.push({ id: crypto.randomUUID(), name });
   }
+  if (action === 'renameTeam') {
+    const team = game.teams.find(team => team.id === body.id);
+    const name = textValue(body.name, 48);
+    requireRule(team, 'Equipe não encontrada.', 404);
+    requireRule(name, 'Informe o nome da equipe.', 400);
+    requireRule(!game.teams.some(other => other.id !== team.id && other.name.toLowerCase() === name.toLowerCase()), 'Já existe uma equipe com esse nome.');
+    team.name = name;
+  }
+  if (action === 'removeTeam') {
+    requireRule(game.teams.some(team => team.id === body.id), 'Equipe não encontrada.', 404);
+    game.teams = game.teams.filter(team => team.id !== body.id);
+    for (const person of game.players) if (person.team === body.id) person.team = '';
+    delete game.cycles[body.id];
+  }
   if (action === 'addPlayer' || action === 'editPlayer') {
     const name = textValue(body.name);
     requireRule(game.mode !== 'easy', 'No Easy, os jogadores entram pelo QR Code.');
@@ -110,7 +126,7 @@ function operateSetup(game, action, body) {
   if (action === 'removeCustom') game.custom = game.custom.filter(question => question.id !== body.id);
 }
 
-const setupActions = ['configure', 'addTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
+const setupActions = ['configure', 'addTeam', 'renameTeam', 'removeTeam','addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
 
 export function control(game, body, bank, now, randomInt) {
   const { action } = body;
@@ -182,6 +198,11 @@ export function control(game, body, bank, now, randomInt) {
       game.neutral = false;
       return;
     }
+    case 'close':
+      // Fecha a rodada antes do prazo, por exemplo quando um jogador do Easy saiu sem responder.
+      requireRule(phase === 'open', 'Não há respostas abertas para fechar.');
+      game.round.deadline = Math.max(game.round.start, now);
+      return;
     case 'reveal': {
       requireRule(phase === 'closed', 'Aguarde as respostas ou o fim do tempo.');
       const { round } = game;
@@ -262,7 +283,9 @@ export function answer(game, token, body, now) {
   }
   requireRule(phaseAt(game, now) === 'open', 'O tempo para responder acabou.');
   requireRule(Number.isInteger(body.choice) && body.choice >= 0 && body.choice < round.question.options.length, 'Escolha uma alternativa válida.', 400);
-  round.answers[person.id] = { choice: body.choice, elapsed: Math.max(0, now - round.start) };
+  // Tempos registrados em décimos de segundo: dois acertos no mesmo décimo empatam no Duelo 1x1.
+  const elapsed = Math.round(Math.max(0, now - round.start) / TIME_STEP) * TIME_STEP;
+  round.answers[person.id] = { choice: body.choice, elapsed };
 }
 
 function visiblePlayer(person) {

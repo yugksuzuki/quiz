@@ -137,7 +137,7 @@ test('Duelo reutiliza equipes, restringe perguntas, revela vencedor e percorre c
   assert.equal((await screen(id,'player',c.token)).round,undefined);
   await send(id,c.token,round.id,1,409);
   await send(id,b.token,round.id,1);
-  await new Promise(resolve=>setTimeout(resolve,35));
+  await new Promise(resolve=>setTimeout(resolve,250));
   await send(id,a.token,round.id,1);
   assert.equal((await screen(id,'led')).round.outcome,undefined);
   await op(id,'reveal');
@@ -172,4 +172,57 @@ test('Duelo registra empate exato, ausência de vencedor e recicla o sorteio', (
   for (const player of game.players) answer(game,player.token,{ round:game.round.id,choice:0 },600);
   run('reveal',700);
   assert.equal(snapshot(game,'led','',701).round.outcome.type,'none');
+});
+
+test('Duelo arredonda o tempo para décimos e empata respostas no mesmo décimo', () => {
+  const game = newGame({ mode:'duel' },0);
+  const run = (action, now, input = {}) => control(game,{ action,...input },[{ ...q,id:'only' }],now,()=>0);
+  run('addTeam',0,{ name:'A' });
+  run('addTeam',0,{ name:'B' });
+  const [teamA,teamB] = game.teams.map(team=>team.id);
+  run('addPlayer',0,{ name:'Ana',team:teamA });
+  run('addPlayer',0,{ name:'Bia',team:teamB });
+  run('start',0);
+  run('draw',0,{ teamA,teamB });
+  run('release',1000);
+  const [ana,bia] = game.players;
+  answer(game,ana.token,{ round:game.round.id,choice:1 },2210);
+  answer(game,bia.token,{ round:game.round.id,choice:1 },2240);
+  assert.deepEqual(Object.values(game.round.answers).map(item=>item.elapsed),[1200,1200]);
+  run('reveal',2300);
+  assert.deepEqual(game.round.outcome,{ type:'tie',elapsed:1200 });
+});
+
+test('Preparação renomeia e remove equipes sem perder os jogadores', () => {
+  const game = newGame({ mode:'live' },0);
+  const run = (action, input = {}) => control(game,{ action,...input },[{ ...q,id:'only' }],0,()=>0);
+  run('addTeam',{ name:'Azul' });
+  run('addTeam',{ name:'Verde' });
+  const [azul,verde] = game.teams.map(team=>team.id);
+  run('addPlayer',{ name:'Ana',team:azul });
+  assert.throws(()=>run('renameTeam',{ id:azul,name:'verde' }),/Já existe/);
+  run('renameTeam',{ id:azul,name:'Amarelo' });
+  assert.equal(game.teams[0].name,'Amarelo');
+  run('removeTeam',{ id:azul });
+  assert.deepEqual(game.teams.map(team=>team.id),[verde]);
+  assert.equal(game.players[0].team,'');
+  run('start');
+  assert.throws(()=>run('removeTeam',{ id:verde }),/antes de iniciar/);
+});
+
+test('Fechar respostas encerra a rodada antes do prazo e sem pontos para quem faltou', () => {
+  const game = newGame({ mode:'easy' },0);
+  const run = (action, now) => control(game,{ action },[{ ...q,id:'only' }],now,()=>0);
+  run('start',0);
+  game.players.push({ id:'p1',token:'t1',name:'Ana',team:'',photo:'',score:0,claimed:true });
+  game.players.push({ id:'p2',token:'t2',name:'Bia',team:'',photo:'',score:0,claimed:true });
+  assert.throws(()=>run('close',0),/Não há respostas/);
+  run('release',1000);
+  answer(game,'t1',{ round:game.round.id,choice:1 },2000);
+  assert.equal(snapshot(game,'admin','',3000).phase,'open');
+  run('close',3000);
+  assert.equal(snapshot(game,'admin','',3001).phase,'closed');
+  assert.throws(()=>answer(game,'t2',{ round:game.round.id,choice:1 },3002),/tempo/);
+  run('reveal',3100);
+  assert.deepEqual(game.players.map(person=>person.score),[10,0]);
 });

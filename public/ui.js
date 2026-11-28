@@ -81,7 +81,7 @@ export function loginPage(role, id, onLogin) {
 }
 
 export function timeText(ms) {
-  return new Intl.NumberFormat('pt-BR', { minimumFractionDigits:3, maximumFractionDigits:3 }).format(ms / 1000) + ' s';
+  return new Intl.NumberFormat('pt-BR', { minimumFractionDigits:1, maximumFractionDigits:1 }).format(ms / 1000) + ' s';
 }
 
 export function timer(round) {
