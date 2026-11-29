@@ -2,8 +2,15 @@ export const MODES = {
   live: 'Live',
   custom: 'Customizado',
   easy: 'Cada um por si',
+  squad: 'Todos por um',
   duel: 'X1',
+  arena: 'Arena',
 };
+
+// Modos que podem ser etapas de uma Arena, na ordem em que o administrador escolher.
+export const STAGE_MODES = ['easy', 'squad', 'duel', 'live'];
+// Modos jogados por equipes (placar por equipe, equipes obrigatórias).
+const TEAM_MODES = new Set(['squad', 'duel', 'arena']);
 
 export const TIME_STEP = 100;
 export const TEAM_LIMIT = 10;
@@ -43,9 +50,28 @@ export function newGame(input, now) {
   return {
     id: crypto.randomUUID(), title: textValue(input.title) || MODES[mode], mode, created: now,
     phase: 'setup', neutral: false, round: null, roundNumber: 0,
-    duration: 20, count: 0, rankedBy: mode === 'duel' ? 'teams' : 'players',
+    duration: 20, count: 0, rankedBy: TEAM_MODES.has(mode) ? 'teams' : 'players',
     teams: [], players: [], custom: [], used: [], cycles: {}, pair: [], drawn: [],
+    // Todos por um: vez de cada equipe e rodízio de quem responde dentro dela.
+    turn: 0, captains: {},
+    // Arena: etapas, etapa atual, rodadas jogadas na etapa e resultado de cada etapa encerrada.
+    stages: mode === 'arena' ? [] : undefined, stage: 0, stageRound: 0, stageStart: {}, stageResults: [],
   };
+}
+
+// Etapa atual da Arena (ou null fora da Arena).
+export function stageOf(game) {
+  return game.mode === 'arena' ? game.stages?.[game.stage] ?? null : null;
+}
+
+// Regras em vigor agora: na Arena, as do modo da etapa atual; nos outros, o próprio modo.
+export function playMode(game) {
+  return stageOf(game)?.mode ?? game.mode;
+}
+
+function deckFor(game) {
+  const stage = stageOf(game);
+  return stage ? stage.deck : game.deck;
 }
 
 function player(name, team = '', photo = '') {
@@ -70,6 +96,7 @@ export function adoptTeams(game, source) {
   game.pair = [];
   game.drawn = [];
   game.cycles = {};
+  game.captains = {};
 }
 
 export function phaseAt(game, now) {
@@ -78,9 +105,10 @@ export function phaseAt(game, now) {
   return now >= round.deadline || round.eligible.every(id => Object.hasOwn(round.answers, id)) ? 'closed' : 'open';
 }
 
-// Perguntas do banco que a partida usa: o deck escolhido ou todos.
+// Perguntas do banco que a partida usa agora: o deck da etapa (Arena), o deck da partida ou todos.
 export function deckPool(game, bank) {
-  return game.deck ? bank.filter(question => question.deck === game.deck) : bank;
+  const deck = deckFor(game);
+  return deck ? bank.filter(question => question.deck === deck) : bank;
 }
 
 function validDuration(value) {
@@ -88,12 +116,55 @@ function validDuration(value) {
   return value;
 }
 
+// Arena: lista de etapas em ordem. Cada etapa tem modo, deck (vazio = todos) e quantidade de rodadas.
+function validStages(list) {
+  requireRule(Array.isArray(list) && list.length >= 1 && list.length <= 8, 'A Arena precisa de 1 a 8 etapas.', 400);
+  return list.map((item, index) => {
+    const mode = item?.mode;
+    const rounds = item?.rounds;
+    requireRule(STAGE_MODES.includes(mode), 'Escolha o modo da etapa ' + (index + 1) + '.', 400);
+    requireRule(Number.isInteger(rounds) && rounds >= 1 && rounds <= 50, 'Escolha de 1 a 50 rodadas na etapa ' + (index + 1) + '.', 400);
+    return { mode, deck: textValue(item.deck, 64), rounds };
+  });
+}
+
+// Equipes que têm jogadores, na ordem cadastrada (usadas no rodízio do Todos por um).
+function activeTeams(game) {
+  return game.teams.filter(team => game.players.some(person => person.team === team.id));
+}
+
+// Todos por um: equipe da vez e quem responde por ela (rodízio entre os integrantes).
+function turnOf(game) {
+  const teams = activeTeams(game);
+  if (!teams.length) return null;
+  const team = teams[game.turn % teams.length];
+  const members = game.players.filter(person => person.team === team.id);
+  const person = members[(game.captains[team.id] || 0) % members.length];
+  return { team: team.id, player: person.id };
+}
+
+function teamTotals(game) {
+  return Object.fromEntries(game.teams.map(team => [team.id,
+    game.players.filter(person => person.team === team.id).reduce((sum, person) => sum + person.score, 0)]));
+}
+
+// Arena: guarda o resultado da etapa (pontos de cada equipe nela e quem venceu) uma única vez.
+function closeStage(game) {
+  const stage = stageOf(game);
+  if (!stage || game.stageResults.some(result => result.index === game.stage)) return;
+  const totals = teamTotals(game);
+  const points = Object.fromEntries(Object.entries(totals).map(([id, total]) => [id, total - (game.stageStart[id] || 0)]));
+  const best = Math.max(0, ...Object.values(points));
+  const winners = best > 0 ? Object.keys(points).filter(id => points[id] === best) : [];
+  game.stageResults.push({ index: game.stage, mode: stage.mode, rounds: game.stageRound, points, winners });
+}
+
 function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
   requireRule(game.phase === 'setup', 'Altere a configuração antes de iniciar.');
   if (action === 'configure') {
     game.title = textValue(body.title) || game.title;
-    if (game.mode !== 'custom' && body.deck !== undefined) game.deck = textValue(body.deck, 64);
-    if (game.mode !== 'duel' && game.mode !== 'easy') {
+    if (game.mode !== 'custom' && game.mode !== 'arena' && body.deck !== undefined) game.deck = textValue(body.deck, 64);
+    if (game.mode === 'live' || game.mode === 'custom') {
       game.rankedBy = body.rankedBy === 'teams' ? 'teams' : 'players';
     }
     // Tempo por pergunta ajustável em todos os modos (padrão 20 s). Internet ruim pede 25 a 30 s.
@@ -102,6 +173,7 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
       requireRule(Number.isInteger(body.count) && body.count >= 1 && body.count <= 200, 'Escolha entre 1 e 200 perguntas.', 400);
       game.count = body.count;
     }
+    if (game.mode === 'arena' && body.stages !== undefined) game.stages = validStages(body.stages);
   }
   if (action === 'addTeam') {
     const name = textValue(body.name, 48);
@@ -173,6 +245,7 @@ export function control(game, body, bank, now, randomInt) {
     return;
   }
   const phase = phaseAt(game, now);
+  const mode = playMode(game);
   if (action === 'start') {
     requireRule(phase === 'setup', 'Esta partida já foi iniciada.');
     requireRule(game.mode === 'easy' || game.players.length > 0, 'Cadastre os jogadores antes de iniciar.');
@@ -180,7 +253,16 @@ export function control(game, body, bank, now, randomInt) {
       requireRule(game.teams.length >= 2 && game.players.every(person => person.team), 'Organize os jogadores em pelo menos duas equipes.');
       requireRule(new Set(game.players.map(person => person.team)).size >= 2, 'Preencha pelo menos duas equipes.');
     }
-    if (game.mode === 'custom') {
+    if (game.mode === 'arena') {
+      requireRule(game.stages?.length, 'Monte as etapas da Arena antes de iniciar.');
+      game.stages.forEach((stage, index) => {
+        const pool = stage.deck ? bank.filter(question => question.deck === stage.deck) : bank;
+        requireRule(pool.length, 'O deck da etapa ' + (index + 1) + ' não tem perguntas.');
+      });
+      game.stage = 0;
+      game.stageRound = 0;
+      game.stageStart = teamTotals(game);
+    } else if (game.mode === 'custom') {
       requireRule(game.count && game.count <= game.custom.length, 'Configure a quantidade e cadastre as perguntas da partida.');
     } else {
       requireRule(deckPool(game, bank).length, game.deck ? 'O deck escolhido não tem perguntas.' : 'Cadastre pelo menos uma pergunta no banco.');
@@ -189,9 +271,11 @@ export function control(game, body, bank, now, randomInt) {
     return;
   }
   requireRule(phase !== 'setup' && (phase !== 'final' || ['neutral', 'restore'].includes(action)), 'Este comando está indisponível.');
+  const stage = stageOf(game);
   switch (action) {
     case 'draw': {
-      requireRule(game.mode === 'duel' && ['intro', 'ready'].includes(phase), 'Prepare o próximo duelo antes do sorteio.');
+      requireRule(mode === 'duel' && ['intro', 'ready'].includes(phase), 'Prepare o próximo duelo antes do sorteio.');
+      requireRule(!stage || game.stageRound < stage.rounds, 'Esta etapa terminou. Avance para a próxima etapa.');
       const pair = [body.teamA, body.teamB];
       requireRule(pair[0] && pair[1] && pair[0] !== pair[1], 'Escolha duas equipes diferentes.');
       game.drawn = pair.map(id => {
@@ -214,13 +298,17 @@ export function control(game, body, bank, now, randomInt) {
       return;
     }
     case 'release': {
-      requireRule((game.mode === 'duel' ? ['draw'] : ['intro', 'ready']).includes(phase), 'Prepare a rodada antes de liberar a pergunta.');
+      requireRule((mode === 'duel' ? ['draw'] : ['intro', 'ready']).includes(phase), 'Prepare a rodada antes de liberar a pergunta.');
       requireRule(game.mode !== 'custom' || game.roundNumber < game.count, 'Todas as perguntas configuradas já foram exibidas.');
-      const eligible = game.mode === 'duel' ? game.drawn : game.players.map(person => person.id);
+      requireRule(!stage || game.stageRound < stage.rounds, 'Esta etapa terminou. Avance para a próxima etapa.');
+      // Quem responde: X1, os dois sorteados; Todos por um, um integrante da equipe da vez; demais, todos.
+      const turn = mode === 'squad' ? turnOf(game) : null;
+      requireRule(mode !== 'squad' || turn, 'Cadastre jogadores nas equipes.');
+      const eligible = mode === 'duel' ? game.drawn : turn ? [turn.player] : game.players.map(person => person.id);
       requireRule(eligible.length, 'Aguarde a entrada de pelo menos um jogador.');
       const source = game.mode === 'custom' ? game.custom.slice(0, game.count) : deckPool(game, bank);
       let available = source.filter(question => !game.used.includes(question.id));
-      if (!available.length && game.mode === 'easy') {
+      if (!available.length && game.mode !== 'custom') {
         game.used = [];
         available = source;
       }
@@ -230,9 +318,11 @@ export function control(game, body, bank, now, randomInt) {
         || (game.mode === 'custom' ? available[0] : available[randomInt(available.length)]);
       game.used.push(question.id);
       game.roundNumber++;
+      if (stage) game.stageRound++;
+      if (turn) game.captains[turn.team] = (game.captains[turn.team] || 0) + 1;
       game.round = {
-        id: crypto.randomUUID(), question, start: now, deadline: now + game.duration * 1000,
-        eligible: [...eligible], answers: {},
+        id: crypto.randomUUID(), question, start: now, deadline: now + game.duration * 1000, limit: game.duration * 1000,
+        eligible: [...eligible], answers: {}, mode, turnTeam: turn?.team,
       };
       game.phase = 'open';
       game.neutral = false;
@@ -248,18 +338,28 @@ export function control(game, body, bank, now, randomInt) {
       const { round } = game;
       const correct = Object.entries(round.answers)
         .filter(([, answer]) => answer.choice === round.question.correct);
-      let scorers = correct.map(([id]) => id);
-      if (game.mode === 'duel') {
+      const roundMode = round.mode || mode;
+      const gains = {};
+      if (roundMode === 'duel') {
         correct.sort((a, b) => a[1].elapsed - b[1].elapsed);
         const tie = correct.length === 2 && correct[0][1].elapsed === correct[1][1].elapsed;
         round.outcome = correct.length === 0 ? { type: 'none' }
           : tie ? { type: 'tie', elapsed: correct[0][1].elapsed }
           : { type: 'winner', player: correct[0][0], elapsed: correct[0][1].elapsed };
         // X1: só pontua quem acertou mais rápido. Empate no mesmo décimo: os dois pontuam.
-        scorers = round.outcome.type === 'winner' ? [round.outcome.player] : round.outcome.type === 'tie' ? scorers : [];
+        const scorers = round.outcome.type === 'winner' ? [round.outcome.player] : round.outcome.type === 'tie' ? correct.map(([id]) => id) : [];
+        for (const id of scorers) gains[id] = 10;
+      } else if (roundMode === 'easy') {
+        // Cada um por si: o acerto vale os segundos inteiros que restavam no cronômetro de cada um,
+        // arredondados como o cronômetro mostra (para cima). Errada, em branco ou fora do prazo: zero.
+        const limit = round.limit ?? game.duration * 1000;
+        for (const [id, answer] of correct) gains[id] = Math.max(0, Math.ceil((limit - answer.elapsed) / 1000));
+      } else {
+        // Live, Customizado e Todos por um: 10 pontos por acerto.
+        for (const [id] of correct) gains[id] = 10;
       }
-      const ids = new Set(scorers);
-      for (const person of game.players) if (ids.has(person.id)) person.score += 10;
+      round.gains = gains;
+      for (const person of game.players) if (gains[person.id]) person.score += gains[person.id];
       game.phase = 'revealed';
       game.neutral = false;
       return;
@@ -267,9 +367,28 @@ export function control(game, body, bank, now, randomInt) {
     case 'next':
       requireRule(phase === 'revealed', 'Libere o resultado para preparar a próxima rodada.');
       requireRule(game.mode !== 'custom' || game.roundNumber < game.count, 'Todas as perguntas configuradas já foram exibidas.');
+      requireRule(!stage || game.stageRound < stage.rounds,
+        game.stage + 1 < (game.stages?.length || 0) ? 'Esta etapa terminou. Avance para a próxima etapa.' : 'Esta foi a última rodada da Arena. Encerre a partida.');
+      if (mode === 'squad') game.turn++;
       game.phase = 'ready';
       game.drawn = [];
       game.round = null;
+      return;
+    case 'nextStage':
+      // Arena: fecha a etapa atual (guarda o resultado) e abre a próxima com a apresentação no telão.
+      requireRule(game.mode === 'arena', 'As etapas são do modo Arena.');
+      requireRule(['intro', 'ready', 'revealed'].includes(phase), 'Termine a rodada antes de mudar de etapa.');
+      requireRule(game.stage + 1 < game.stages.length, 'Esta é a última etapa. Encerre a partida.');
+      closeStage(game);
+      game.stage++;
+      game.stageRound = 0;
+      game.stageStart = teamTotals(game);
+      game.turn = 0;
+      game.drawn = [];
+      game.pair = [];
+      game.round = null;
+      game.phase = 'intro';
+      game.neutral = false;
       return;
     case 'setDuration':
       // Durante a partida: muda o tempo a partir da próxima pergunta (não altera a que está aberta).
@@ -283,6 +402,7 @@ export function control(game, body, bank, now, randomInt) {
       game.neutral = false;
       return;
     case 'end':
+      if (game.mode === 'arena' && game.stageRound > 0) closeStage(game);
       game.round = null;
       game.phase = 'final';
       game.neutral = false;
@@ -354,19 +474,37 @@ export function ranking(game) {
 
 export function snapshot(game, role, token, now) {
   const phase = phaseAt(game, now);
-  const { id, title, mode, teams, drawn, drawAt, round, roundNumber, rankedBy } = game;
+  const { id, title, teams, drawn, drawAt, round, roundNumber, rankedBy } = game;
+  // mode = regras em vigor agora (na Arena, as da etapa); baseMode = modo escolhido na criação.
+  const mode = playMode(game);
   const me = role === 'player' ? game.players.find(person => person.token === token) : null;
   const admin = role === 'admin';
   const showResult = phase === 'revealed';
   const scene = game.neutral ? 'neutral' : ({ setup: 'neutral', intro: 'intro', draw: 'draw', open: 'question',
     closed: 'question', revealed: 'result', ready: 'standby', final: 'final' })[phase];
-  const showRoster = admin || role === 'led' || (role === 'player' && !me && mode !== 'easy');
+  const showRoster = admin || role === 'led' || (role === 'player' && !me && game.mode !== 'easy');
   const roster = (showRoster ? game.players : game.players.filter(person => drawn.includes(person.id))).map(visiblePlayer);
   const view = {
-    id, title, mode, roundNumber, phase, scene, teams, rankedBy, roster, drawn, drawAt,
+    id, title, mode, baseMode: game.mode, roundNumber, phase, scene, teams, rankedBy, roster, drawn, drawAt,
     me: me ? visiblePlayer(me) : null, serverTime: now,
     ranking: showResult || phase === 'final' ? ranking(game) : [],
   };
+  // Todos por um: equipe da vez e quem responde (na rodada aberta ou a próxima, entre rodadas).
+  if (mode === 'squad') {
+    const upcoming = round ? { team: round.turnTeam, player: round.eligible[0] } : turnOf(game);
+    if (upcoming) view.turn = upcoming;
+  }
+  if (game.mode === 'arena') {
+    view.arena = {
+      stage: game.stage, total: game.stages.length, round: game.stageRound,
+      stages: game.stages, results: game.stageResults,
+    };
+  }
+  // Destaque individual no final dos modos por equipe.
+  if (phase === 'final' && rankedBy === 'teams' && game.players.length) {
+    const best = [...game.players].sort((a, b) => b.score - a.score)[0];
+    if (best.score > 0) view.mvp = { id: best.id, name: best.name, team: best.team, score: best.score };
+  }
   const eligible = round && (role === 'led' || admin || (me && round.eligible.includes(me.id)));
   if (eligible) {
     const { prompt, options, correct } = round.question;
@@ -374,6 +512,8 @@ export function snapshot(game, role, token, now) {
       id: round.id, start: round.start, deadline: round.deadline, prompt, options,
       myAnswer: me ? round.answers[me.id] ?? null : null,
       correct: showResult ? correct : null, outcome: showResult ? round.outcome : undefined,
+      // Pontos ganhos por jogador nesta rodada (aparecem depois da liberação do resultado).
+      gains: showResult ? (me ? { [me.id]: round.gains?.[me.id] || 0 } : round.gains || {}) : undefined,
       total: round.eligible.length, answered: Object.keys(round.answers).length,
       progress: admin ? round.eligible.map(id => ({ id, elapsed: round.answers[id]?.elapsed ?? null })) : undefined,
       // Painel: quem já respondeu (sem revelar a alternativa) e, após a liberação, quem acertou.

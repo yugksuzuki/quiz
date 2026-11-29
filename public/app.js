@@ -160,24 +160,59 @@ function stageAvatar(person) {
     + '<path class="body" d="M7 40c1.2-9.5 6.6-14.5 13-14.5S31.8 30.5 33 40z"/></svg></div>';
 }
 
-// Grade da referência: até 3 jogadores em linha, até 6 em 3 colunas, até 10 em 5 colunas.
+// Fotos maiores, sem sobrepor nome nem selo: 3 por linha até 6 jogadores, 4 por linha até 8, 5 por linha até 10.
+// A coluna de cada equipe tem ~31% da largura do quadro 16:9 (no LED largo ela fica mais larga).
 function memberGrid(count) {
-  if (count > 6) return { cols:'grid-cols-5', item:'w-[6.2cqw] [&_.avatar]:size-[5.2cqw]! [&_span]:text-[1.2cqw]' };
-  if (count > 3) return { cols:'grid-cols-3', item:'w-[9cqw] [&_.avatar]:size-[6.6cqw]! [&_span]:text-[1.4cqw]' };
-  return { cols:'grid-flow-col', item:'w-[9cqw] [&_.avatar]:size-[7.2cqw]! [&_span]:text-[1.5cqw]' };
+  if (count > 8) return { cols:'grid-cols-5', item:'w-[5.9cqw] [&_.avatar]:size-[5.5cqw]! [&_span]:text-[1.2cqw]' };
+  if (count > 6) return { cols:'grid-cols-4', item:'w-[7.3cqw] [&_.avatar]:size-[6.8cqw]! [&_span]:text-[1.3cqw]' };
+  if (count > 3) return { cols:'grid-cols-3', item:'w-[9.8cqw] [&_.avatar]:size-[8.6cqw]! [&_span]:text-[1.55cqw]' };
+  return { cols:'grid-flow-col', item:'w-[10.4cqw] [&_.avatar]:size-[9.6cqw]! [&_span]:text-[1.7cqw]' };
 }
 
-// Marcas do resultado: quem acertou ou venceu cresce; quem errou recua e perde a cor.
-const marks = {
-  hit: { li:'is-hit', label:'<em class="not-italic rounded-full bg-hit px-[.7cqw] text-[1.1cqw] font-extrabold text-[#062c20]">Acertou</em>' },
-  win: { li:'is-hit is-win', label:'<em class="not-italic rounded-full bg-hit px-[.9cqw] text-[1.3cqw] font-extrabold text-[#062c20]">Venceu</em>' },
-  miss: { li:'is-miss', label:'<em class="not-italic rounded-full bg-[#b3324f] px-[.7cqw] text-[1.1cqw] font-extrabold text-white">Errou</em>' },
+// Alternativas: tamanho pelo texto mais longo da rodada (todas iguais). Longas ficam empilhadas
+// numa coluna, com a largura toda, para caber numa linha sem partir palavras.
+function optionFit(round) {
+  const longest = Math.max(...round.options.map(option => option.length));
+  // Calibrado no telão: no layout de 2 colunas cabem ~12 caracteres por linha no texto grande e ~16 no médio.
+  return longest > 16 ? 'l' : longest > 11 ? 'm' : 's';
+}
+const ledOptionText = {
+  s:'[&_.answer-grid]:gap-[1.3cqw]! [&_.option]:min-h-[6cqw]! [&_.option]:text-[2.9cqw]!',
+  m:'[&_.answer-grid]:gap-[1.1cqw]! [&_.option]:min-h-[5.4cqw]! [&_.option]:text-[2.4cqw]!',
+  l:'[&_.answer-grid]:grid-cols-1! [&_.answer-grid]:gap-[.8cqw]! [&_.option]:min-h-[4.6cqw]! [&_.option]:text-[2.3cqw]!',
+};
+// No celular a área de toque continua confortável (altura mínima), mesmo com texto menor.
+const tabletOptionText = {
+  s:'[&_.option]:text-[clamp(1.3rem,3.6vw,2.3rem)]!',
+  m:'[&_.option]:text-[clamp(1.15rem,3vw,1.9rem)]!',
+  l:'[&_.answer-grid]:grid-cols-1! [&_.option]:text-[clamp(1.1rem,2.8vw,1.7rem)]!',
 };
 
-function stageMember(person, mark, item) {
-  const state = marks[mark];
+// Marcas do resultado: quem acertou ou venceu cresce (com os pontos ganhos); quem errou recua e perde a cor.
+const markStyle = {
+  hit: { li:'is-hit', tag:'bg-hit text-[#062c20]' },
+  win: { li:'is-hit is-win', tag:'bg-hit text-[#062c20] text-[1.3cqw]! px-[.9cqw]!' },
+  miss: { li:'is-miss', tag:'bg-[#b3324f] text-white' },
+};
+
+function stageMember(person, mark, item, label = '') {
+  const state = markStyle[mark];
+  const text = label || (mark === 'win' ? 'Venceu' : mark === 'hit' ? 'Acertou' : mark === 'miss' ? 'Errou' : '');
   return '<li class="member grid justify-items-center gap-[.35cqw] [&_.avatar]:border-[.22cqw]! ' + item + (state ? ' ' + state.li : '') + '">'
-    + stageAvatar(person) + '<span class="max-w-full truncate font-bold">' + esc(person.name) + '</span>' + (state ? state.label : '') + '</li>';
+    + stageAvatar(person) + '<span class="max-w-full truncate font-bold">' + esc(person.name) + '</span>'
+    + (state ? '<em class="not-italic rounded-full px-[.7cqw] text-[1.1cqw] font-extrabold ' + state.tag + '">' + text + '</em>' : '') + '</li>';
+}
+
+// Resposta correta no resultado: quanto mais curta, maior; longas continuam completas e legíveis.
+function answerSize(text) {
+  // "!" porque a regra base .scene p (fora das camadas do Tailwind) venceria o tamanho.
+  return text.length <= 18 ? 'text-[4.6cqw]!' : text.length <= 34 ? 'text-[3.6cqw]!' : text.length <= 60 ? 'text-[2.9cqw]!' : 'text-[2.4cqw]!';
+}
+
+// Arena: nome da etapa em texto simples (sem card), abaixo da logo.
+function stageLabel(game) {
+  const arena = game.arena;
+  return arena ? '<p class="stage-label m-0 text-center text-[1.9cqw]! font-semibold text-team-a">Etapa ' + (arena.stage + 1) + ' de ' + arena.total + ': ' + modes[game.mode] + '</p>' : '';
 }
 
 // X1: cada equipe ganha uma roleta que gira pelos seus jogadores e para no sorteado.
@@ -218,9 +253,14 @@ function duelStage(game) {
 function teamStage(game, teams) {
   const { scene, round } = game;
   const status = new Map((round?.status || []).map(item => [item.id, item]));
+  const squad = game.mode === 'squad';
+  // Todos por um: equipe da vez (a rodada aberta ou a próxima) e quem responde por ela.
+  const turnTeam = squad ? game.turn?.team : '';
+  const turnPlayer = squad ? game.turn?.player : '';
   const members = team => {
     const people = game.roster.filter(person => person.team === team.id);
-    return round && ['question', 'result'].includes(scene) ? people.filter(person => status.has(person.id)) : people;
+    // Todos por um mostra a equipe inteira; nos outros modos, só quem participa da rodada.
+    return round && !squad && ['question', 'result'].includes(scene) ? people.filter(person => status.has(person.id)) : people;
   };
   const title = (team, side, size = 'text-[4cqw]') => '<h2 class="font-display font-normal uppercase tracking-wide ' + size + '! ' + tone[side].text + '">' + esc(team.name) + '</h2>';
   const shell = 'scene stage font-sans grid! grid-rows-[minmax(0,1fr)]! place-items-stretch! gap-[2cqw]!';
@@ -230,18 +270,25 @@ function teamStage(game, teams) {
       const people = members(team);
       const done = people.filter(person => status.get(person.id)?.answered).length;
       const mirror = side === 'b' ? ' [direction:rtl]' : '';
-      return '<div class="side side-' + side + ' grid min-w-0 content-start justify-items-center gap-[1.4cqw]"><div class="flex items-center gap-[1.2cqw]' + mirror + '">' + title(team, side, 'text-[3cqw]')
-        + '<div class="answer-count [direction:ltr] flex items-baseline rounded-full border-[.22cqw] px-[1.3cqw] py-[.3cqw] font-display ' + tone[side].pill + '" aria-label="' + done + ' de ' + people.length + ' responderam">'
-        + '<b class="text-[3cqw] font-normal">' + done + '</b><span class="text-[1.6cqw]">/' + people.length + '</span></div></div>'
+      const waiting = squad && turnTeam !== team.id;
+      // Contador: quantos já responderam; no Todos por um, o selo "Vez" na equipe que está respondendo.
+      const counter = squad
+        ? (waiting ? '' : '<div class="answer-count [direction:ltr] rounded-full border-[.22cqw] px-[1.3cqw] py-[.3cqw] font-display text-[2.2cqw] uppercase ' + tone[side].pill + '">Vez</div>')
+        : '<div class="answer-count [direction:ltr] flex items-baseline rounded-full border-[.22cqw] px-[1.3cqw] py-[.3cqw] font-display ' + tone[side].pill + '" aria-label="' + done + ' de ' + people.length + ' responderam">'
+          + '<b class="text-[3cqw] font-normal">' + done + '</b><span class="text-[1.6cqw]">/' + people.length + '</span></div>';
+      return '<div class="side side-' + side + ' grid min-w-0 content-start justify-items-center gap-[1.4cqw]' + (waiting ? ' opacity-45' : '') + '"><div class="flex items-center gap-[1.2cqw]' + mirror + '">' + title(team, side, 'text-[3cqw]')
+        + counter + '</div>'
         // Cards no mesmo padrão nos dois lados: foto, nome, ícone de status (sem espelhar).
         + '<ul class="m-0 grid w-full list-none content-start p-0 ' + (people.length > 6 ? 'gap-[.4cqw] [&_.avatar]:size-[3.2cqw]! [&_.badge]:size-[2.7cqw]' : 'gap-[.7cqw] [&_.avatar]:size-[3.8cqw]! [&_.badge]:size-[3.3cqw]') + '">' + people.map(person => {
+          const inRound = status.has(person.id);
           const answered = status.get(person.id)?.answered;
-          return '<li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[.9cqw] rounded-[1cqw] border-[.12cqw] px-[.6cqw] py-[.3cqw] [&_.avatar]:text-[1.3cqw]! '
-            + (answered ? 'border-hit/45 bg-hit/10' : 'border-white/10 bg-white/[.04]') + '">' + stageAvatar(person)
-            + '<span class="truncate text-start text-[1.5cqw] font-semibold">' + esc(person.name) + '</span>'
-            + '<i class="badge grid place-items-center rounded-full not-italic [&_svg]:size-[62%] '
+          const badge = !inRound ? '' : '<i class="badge grid place-items-center rounded-full not-italic [&_svg]:size-[62%] '
             + (answered ? 'bg-hit text-[#062c20]' : 'animate-pulse border-[.16cqw] border-haze/60 text-haze') + '">'
-            + icon(answered ? 'check' : 'wait', answered ? 'Respondeu' : 'Aguardando') + '</i></li>';
+            + icon(answered ? 'check' : 'wait', answered ? 'Respondeu' : 'Aguardando') + '</i>';
+          return '<li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-[.9cqw] rounded-[1cqw] border-[.12cqw] px-[.6cqw] py-[.3cqw] [&_.avatar]:text-[1.3cqw]! '
+            + (answered ? 'border-hit/45 bg-hit/10' : person.id === turnPlayer ? 'border-team-a/60 bg-team-a/10' : 'border-white/10 bg-white/[.04]') + '">' + stageAvatar(person)
+            + '<span class="truncate text-start text-[1.5cqw] font-semibold">' + esc(person.name) + (person.id === turnPlayer ? '<small class="block text-[1.1cqw] font-semibold text-team-a">responde</small>' : '') + '</span>'
+            + badge + '</li>';
         }).join('') + '</ul></div>';
     };
     const expired = game.phase !== 'open' && round.answered < round.total;
@@ -252,7 +299,7 @@ function teamStage(game, teams) {
       + '<div class="stage-main relative grid w-full min-w-0 max-w-[64cqw] content-center justify-items-center gap-[1.6cqw] justify-self-center">'
       + '<div class="flex items-center gap-[1.2cqw] font-display text-[3.4cqw] uppercase [&_img]:w-[5.5cqw]!">' + logo() + '<span>Quiz na Área</span></div>'
       + '<h1 class="text-[3.6cqw]! font-extrabold leading-tight tracking-tight">' + esc(round.prompt) + '</h1>'
-      + '<div class="w-full [&_.answer-grid]:gap-[1.3cqw]! [&_.option]:min-h-[6.4cqw]! [&_.option]:text-[2.9cqw]! [&_.option_b]:text-[2.4cqw]">' + options(round) + '</div>' + clock
+      + '<div class="w-full ' + ledOptionText[optionFit(round)] + ' [&_.option_b]:text-[2.4cqw]">' + options(round) + '</div>' + clock
       + '</div>'
       + column(teams[1], 'b') + (expired ? timeUp('on-stage') : '') + '</section>';
   }
@@ -261,10 +308,23 @@ function teamStage(game, teams) {
   const scores = teams.map(team => teamScore(game, team));
   const leader = scores[0] === scores[1] ? -1 : scores[0] > scores[1] ? 0 : 1;
   const winner = round?.outcome?.type === 'winner' ? round.outcome.player : '';
+  const gains = round?.gains || {};
   const side = (team, key, index) => {
     const people = members(team);
     const grid = memberGrid(people.length);
-    const mark = person => scene !== 'result' ? '' : person.id === winner ? 'win' : status.get(person.id)?.correct ? 'hit' : 'miss';
+    // Resultado: no Todos por um, a equipe da vez inteira acerta ou erra junto; nos outros, cada um.
+    const mark = person => {
+      if (scene !== 'result') return '';
+      if (squad) return team.id !== turnTeam ? '' : status.get(turnPlayer)?.correct ? 'hit' : 'miss';
+      if (!status.has(person.id)) return '';
+      return person.id === winner ? 'win' : status.get(person.id)?.correct ? 'hit' : 'miss';
+    };
+    // Pontos ganhos na rodada aparecem no selo ("+12"); no X1 o vencedor mostra "Venceu +10".
+    const label = person => {
+      const value = gains[person.id];
+      if (!value) return '';
+      return person.id === winner ? 'Venceu +' + value : '+' + value;
+    };
     // Final: só a equipe vencedora fica com fundo colorido; a perdedora apaga (sem cor, opaca).
     const standing = scene !== 'final' || leader === -1 ? '' : leader === index ? ' is-champion ' + tone[key].panel : ' is-loser';
     return '<div class="side side-' + key + ' relative z-[1] grid min-w-0 content-start justify-items-center gap-[2.6cqw] rounded-[2cqw] p-[1cqw]' + standing + '" data-team="' + esc(team.id) + '">'
@@ -272,34 +332,46 @@ function teamStage(game, teams) {
       + title(team, key, 'text-[3.6cqw]')
       + (showScore ? '<b class="score font-display text-[4cqw] font-normal leading-none tabular-nums" data-score="' + scores[index] + '">' + scores[index] + '</b><span class="text-[1.3cqw] text-haze">pontos</span>' : '')
       + '</div><ul class="cloud m-0 grid list-none justify-center gap-x-[.7cqw] gap-y-[1.6cqw] p-0 ' + grid.cols + ' ' + tone[key].ring + '">'
-      + people.map(person => stageMember(person, mark(person), grid.item)).join('') + '</ul></div>';
+      + people.map(person => stageMember(person, mark(person), grid.item, label(person))).join('') + '</ul></div>';
   };
-  // Logo pousa no degrau do raio, acima da legenda; sombra só na apresentação.
+  // Logo pousa no degrau do raio; sombra só na apresentação.
   const brand = logo('stage-logo w-[15.5cqw]!' + (scene === 'intro' ? '' : ' filter-none!'));
+  // Apresentação sem o card com o modo e o nome da partida; na Arena, só o nome da etapa em texto simples.
   let caption = '';
-  if (scene === 'intro') caption = '<p class="text-[1.4cqw] text-haze">' + modes[game.mode] + '</p><p class="text-[2.2cqw] font-extrabold">' + esc(game.title) + '</p>';
   if (scene === 'result') {
-    caption = '<p class="text-[1.4cqw] text-haze">Resposta correta</p><p class="correct-answer text-[3.2cqw] font-extrabold leading-tight text-hit">' + esc(round.options[round.correct]) + '</p>';
+    const answerText = round.options[round.correct];
+    caption = '<p class="text-[1.5cqw]! text-haze">Resposta correta</p><p class="correct-answer ' + answerSize(answerText) + ' font-extrabold leading-[1.08] text-hit [text-wrap:balance]">' + esc(answerText) + '</p>';
     const outcome = round.outcome;
     if (outcome?.type === 'winner') {
       const person = game.roster.find(person => person.id === outcome.player);
-      caption += '<p class="text-[2.2cqw] font-extrabold">Vitória de ' + esc(person.name) + '</p><p class="text-[1.4cqw] text-haze">'
+      caption += '<p class="text-[2.2cqw]! font-extrabold">Vitória de ' + esc(person.name) + '</p><p class="text-[1.4cqw]! text-haze">'
         + esc(teamName(game, person.team)) + ', em ' + timeText(outcome.elapsed) + '</p>';
-    } else if (outcome?.type === 'tie') caption += '<p class="text-[2.2cqw] font-extrabold">Empate em ' + timeText(outcome.elapsed) + '</p>';
-    else if (outcome) caption += '<p class="text-[2.2cqw] font-extrabold text-haze">Sem vencedor</p>';
+    } else if (outcome?.type === 'tie') caption += '<p class="text-[2.2cqw]! font-extrabold">Empate em ' + timeText(outcome.elapsed) + '</p>';
+    else if (outcome) caption += '<p class="text-[2.2cqw]! font-extrabold text-haze">Sem vencedor</p>';
   }
   if (scene === 'final') {
-    caption = '<p class="text-[1.4cqw] text-haze">Resultado final</p><p class="final-call font-display text-[3.4cqw] uppercase leading-none ' + (leader === -1 ? '' : tone[leader ? 'b' : 'a'].text) + '">'
+    caption = '<p class="text-[1.4cqw]! text-haze">Resultado final</p><p class="final-call font-display text-[3.4cqw]! uppercase leading-none ' + (leader === -1 ? '' : tone[leader ? 'b' : 'a'].text) + '">'
       + (leader === -1 ? 'Empate' : 'Vitória de ' + esc(teams[leader].name)) + '</p>';
+    // Arena: vencedor de cada etapa e o destaque individual.
+    for (const result of game.arena?.results || []) {
+      const names = result.winners.map(id => teamName(game, id)).filter(Boolean);
+      caption += '<p class="text-[1.35cqw]!"><span class="text-haze">Etapa ' + (result.index + 1) + ', ' + modes[result.mode] + ':</span> '
+        + (names.length ? esc(names.join(' e ')) : 'sem pontos') + '</p>';
+    }
+    if (game.mvp) caption += '<p class="text-[1.5cqw]! font-semibold">Destaque: ' + esc(game.mvp.name) + ', ' + game.mvp.score + ' pontos</p>';
   }
-  // A legenda fica numa placa escura para continuar legível sobre a lâmina inferior do raio.
-  // A coluna central tem 3 faixas iguais em volta da legenda: a legenda (a resposta) fica
-  // exatamente no centro vertical da tela, e a logo fica logo acima dela, em qualquer proporção.
+  const label = scene === 'intro' ? stageLabel(game) : '';
+  // A coluna central tem 3 faixas em volta da legenda: a legenda fica no centro vertical da tela e a
+  // logo logo acima. Sem legenda (apresentação), a logo fica sozinha no centro.
+  const wide = scene === 'result' || scene === 'final' ? 'w-[34cqw]' : 'w-[28cqw]';
   return '<section class="' + shell + ' scene-' + scene + ' grid-cols-[minmax(0,1fr)_24cqw_minmax(0,1fr)]! px-[3cqw]! py-[3cqw]!">' + bolt
     + side(teams[0], 'a', 0)
-    + '<div class="stage-center absolute inset-y-0 left-1/2 z-[1] grid w-[28cqw] -translate-x-1/2 grid-rows-[1fr_auto_1fr] justify-items-center">'
-    + '<div class="stage-core grid content-end justify-items-center pb-[1.2cqw]">' + brand + '</div>'
-    + '<div class="caption grid justify-items-center gap-[.3cqw] rounded-[1.2cqw] bg-stage/85 px-[1.8cqw] py-[1cqw] text-center [&_p]:m-0">' + caption + '</div><div></div></div>'
+    + '<div class="stage-center absolute inset-y-0 left-1/2 z-[1] grid ' + wide + ' -translate-x-1/2 grid-rows-[1fr_auto_1fr] justify-items-center">'
+    + (caption
+      ? '<div class="stage-core grid content-end justify-items-center pb-[1.2cqw]">' + brand + '</div>'
+        + '<div class="caption grid justify-items-center gap-[.3cqw] rounded-[1.2cqw] bg-stage/85 px-[1.8cqw] py-[1cqw] text-center [&_p]:m-0">' + caption + '</div><div></div>'
+      : '<div></div><div class="stage-core grid justify-items-center gap-[1cqw]">' + brand + label + '</div><div></div>')
+    + '</div>'
     + '<div aria-hidden="true"></div>'
     + side(teams[1], 'b', 1) + '<div class="flash" aria-hidden="true"></div></section>';
 }
@@ -319,10 +391,16 @@ function ledContent(game) {
   // Cabeçalho das cenas sem equipes: logo + título em texto normal (sem rótulo em caixa alta espaçada).
   const head = title => '<div class="scene-head">' + logo() + '<span class="text-[2cqw] font-semibold text-haze">' + title + '</span></div>';
   if (scene === 'draw') return duelStage(game) || '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Sorteando o duelo</p></div></section>';
-  if (scene === 'standby') return '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Aguardando a próxima rodada</p></div></section>';
+  if (scene === 'standby') {
+    // Todos por um: entre as rodadas, o telão anuncia a próxima equipe e quem vai responder.
+    const next = game.mode === 'squad' && game.turn ? game.roster.find(person => person.id === game.turn.player) : null;
+    return '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + stageLabel(game)
+      + (next ? '<p>Próxima vez: <strong>' + esc(teamName(game, game.turn.team)) + '</strong>, responde ' + esc(next.name) + '</p>' : '<p>Aguardando a próxima rodada</p>')
+      + '</div></section>';
+  }
   if (scene === 'question') {
     return '<section class="scene">' + head('Rodada ' + game.roundNumber) + '<div class="scene-content"><h1>' + esc(round.prompt) + '</h1>'
-      + options(round) + (game.phase === 'open'
+      + '<div class="w-full ' + ledOptionText[optionFit(round)] + '">' + options(round) + '</div>' + (game.phase === 'open'
         ? '<div class="timer-ring justify-self-center" data-start="' + round.start + '" data-deadline="' + round.deadline + '"><b></b><span>tempo</span></div>'
         : '<div class="timer-ring closed justify-self-center"><b>0</b><span>encerrado</span></div>') + '</div>'
       + (game.phase !== 'open' && round.answered < round.total ? timeUp('on-stage') : '') + '</section>';
@@ -407,9 +485,17 @@ function playerContent(game) {
     + (team ? ' - ' + esc(team) : '') + '</span><span class="pill">' + me.score + ' pts</span></footer>';
   if (!round) {
     const chosen = game.drawn.includes(me.id);
-    const waiting = phase === 'draw' && !chosen ? 'Aguardando o próximo duelo' : 'Aguardando a próxima pergunta';
-    return '<section class="card wait">' + logo() + '<h1>' + (chosen ? 'Você foi sorteado!' : waiting)
-      + '</h1><p class="muted">' + (chosen ? 'Aguarde a liberação da pergunta.' : esc(game.title)) + '</p></section>' + profile;
+    // Todos por um: quem responde agora (ou na próxima vez) e de qual equipe é a vez.
+    const turnPerson = game.mode === 'squad' && game.turn ? game.roster.find(person => person.id === game.turn.player) : null;
+    const myTurn = game.mode === 'squad' && game.turn?.player === me.id;
+    const stage = game.arena ? 'Etapa ' + (game.arena.stage + 1) + ' de ' + game.arena.total + ': ' + modes[game.mode] : '';
+    const heading = chosen ? 'Você foi sorteado!' : myTurn ? 'Sua vez de responder pela equipe'
+      : game.mode === 'squad' && game.turn ? 'Vez da equipe ' + teamName(game, game.turn.team)
+      : phase === 'draw' ? 'Aguardando o próximo duelo' : 'Aguardando a próxima pergunta';
+    const detail = chosen ? 'Aguarde a liberação da pergunta.' : myTurn ? 'Prepare-se: a pergunta aparece aqui quando for liberada.'
+      : turnPerson ? esc(turnPerson.name) + ' responde pela equipe.' : esc(stage || game.title);
+    return '<section class="card wait">' + logo() + (stage ? '<span class="pill">' + esc(stage) + '</span>' : '') + '<h1>' + esc(heading)
+      + '</h1><p class="muted">' + detail + '</p></section>' + profile;
   }
   const canAnswer = phase === 'open' && !round.myAnswer && !working;
   let feedback = '';
@@ -418,11 +504,16 @@ function playerContent(game) {
     else if (round.myAnswer.choice === round.correct) {
       // X1: só o acerto mais rápido pontua (empate no mesmo décimo pontua os dois).
       const outcome = round.outcome;
+      const gained = round.gains?.[me.id] || 0;
       const slower = game.mode === 'duel' && outcome?.type === 'winner' && outcome.player !== me.id;
+      // Pontos reais da rodada: Cada um por si vale os segundos restantes; os demais, 10.
       feedback = slower
         ? '<p class="feedback">' + icon('check') + 'Você acertou, mas o adversário foi mais rápido. Sem pontos nesta rodada.</p>'
-        : '<p class="feedback correct">' + icon('check') + (game.mode === 'duel' && outcome?.type === 'tie' ? 'Empate! Vocês dois acertaram no mesmo tempo, +10 pontos'
-          : game.mode === 'duel' ? 'Você foi o mais rápido, +10 pontos' : 'Você acertou, +10 pontos') + '</p>';
+        : '<p class="feedback correct">' + icon('check') + (game.mode === 'duel' && outcome?.type === 'tie' ? 'Empate! Vocês dois acertaram no mesmo tempo, +' + gained + ' pontos'
+          : game.mode === 'duel' ? 'Você foi o mais rápido, +' + gained + ' pontos'
+          : game.mode === 'easy' ? 'Você acertou com ' + gained + ' s restantes, +' + gained + ' pontos'
+          : game.mode === 'squad' ? 'Você acertou pela equipe, +' + gained + ' pontos'
+          : 'Você acertou, +' + gained + ' pontos') + '</p>';
     }
     else feedback = '<p class="feedback wrong">' + icon('cross') + 'Resposta incorreta</p>';
     feedback += '<p class="muted">Aguardando a próxima pergunta.</p>';
@@ -430,7 +521,7 @@ function playerContent(game) {
   else if (phase === 'closed') feedback = timeUp('on-card');
   return '<section class="card stack player-question relative flex-1 content-center overflow-hidden"><span class="text-sm font-semibold text-team-a">Rodada ' + game.roundNumber + '</span>'
     + '<h1>' + esc(round.prompt) + '</h1>' + (phase === 'open' ? timer(round) : '')
-    + '<div class="[&_.option]:min-h-[clamp(60px,9dvh,100px)]! sm:[&_.option]:min-h-[clamp(88px,16dvh,190px)]! [&_.option]:text-[clamp(1.3rem,3.6vw,2.3rem)]! [&_.option_b]:text-[1.1em]">' + options(round, canAnswer) + '</div>'
+    + '<div class="[&_.option]:min-h-[clamp(60px,9dvh,100px)]! sm:[&_.option]:min-h-[clamp(88px,16dvh,190px)]! ' + tabletOptionText[optionFit(round)] + ' [&_.option_b]:text-[1.1em]">' + options(round, canAnswer) + '</div>'
     + '<div role="status" aria-live="polite">' + feedback + '</div></section>' + profile;
 }
 

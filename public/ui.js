@@ -1,6 +1,8 @@
 import QRCode from 'qrcode';
 
-export const modes = { live: 'Live', custom: 'Customizado', easy: 'Cada um por si', duel: 'X1' };
+export const modes = { live: 'Live', custom: 'Customizado', easy: 'Cada um por si', squad: 'Todos por um', duel: 'X1', arena: 'Arena' };
+// Modos que podem ser etapas de uma Arena.
+export const stageModes = ['easy', 'squad', 'duel', 'live'];
 export const phases = { setup:'Preparação', intro:'Apresentação', draw:'Jogadores sorteados', open:'Respostas abertas', closed:'Respostas encerradas', revealed:'Resultado liberado', ready:'Próxima rodada', final:'Encerrada' };
 export const scenes = { neutral:'Tela neutra', intro:'Apresentação', draw:'Sorteio', question:'Pergunta', result:'Resultado da rodada', standby:'Aguardando', final:'Resultado final' };
 export const app = document.getElementById('app');

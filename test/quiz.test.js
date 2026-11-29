@@ -231,7 +231,8 @@ test('Fechar respostas encerra a rodada antes do prazo e sem pontos para quem fa
   assert.equal(snapshot(game,'admin','',3001).phase,'closed');
   assert.throws(()=>answer(game,'t2',{ round:game.round.id,choice:1 },3002),/tempo/);
   run('reveal',3100);
-  assert.deepEqual(game.players.map(person=>person.score),[10,0]);
+  // Cada um por si: respondeu 1 s depois da liberação, com 19 s restantes = 19 pontos.
+  assert.deepEqual(game.players.map(person=>person.score),[19,0]);
 });
 
 test('Reaproveita jogadores de partida sem equipes e de partida com equipes', () => {
@@ -353,4 +354,98 @@ test('X1 pontua só quem acertou mais rápido; empate pontua os dois; ninguém c
   assert.deepEqual([ana.score,bia.score],[10,10], 'só Bia acertou: Bia vence e pontua');
   play(200000, [[ana,1,2210],[bia,1,2240]]);
   assert.deepEqual([ana.score,bia.score],[20,20], 'mesmo décimo: empate, os dois pontuam');
+});
+
+test('Cada um por si: acerto vale os segundos restantes de cada um (como o cronômetro mostra)', () => {
+  const game = newGame({ mode:'easy' },0);
+  const run = (action, now) => control(game,{ action },[{ ...q,id:'a' },{ ...q,id:'b' }],now,()=>0);
+  run('start',0);
+  for (const [id, name] of [['p1','Ana'],['p2','Bia'],['p3','Caio'],['p4','Duda']]) {
+    game.players.push({ id, token:'t-' + id, name, team:'', photo:'', score:0, claimed:true });
+  }
+  run('release',1000);
+  answer(game,'t-p1',{ round:game.round.id, choice:1 },1000);  // 20 s restantes, certa
+  answer(game,'t-p2',{ round:game.round.id, choice:1 },9000);  // 12 s restantes, certa
+  answer(game,'t-p3',{ round:game.round.id, choice:0 },9000);  // 12 s restantes, errada
+  answer(game,'t-p4',{ round:game.round.id, choice:1 },8300);  // 12,7 s restantes: o cronômetro mostra 13
+  run('reveal',10001); // os 4 responderam: a rodada já fechou sozinha
+  assert.deepEqual(game.players.map(person => person.score),[20,12,0,13]);
+  assert.deepEqual(snapshot(game,'led','',10002).round.gains,{ p1:20, p2:12, p4:13 });
+  assert.deepEqual(snapshot(game,'player','t-p2',10002).round.gains,{ p2:12 });
+});
+
+test('Todos por um: uma equipe por vez, um integrante responde, 10 pontos por acerto', () => {
+  const bank = [{ ...q,id:'a' },{ ...q,id:'b' },{ ...q,id:'c' },{ ...q,id:'d' },{ ...q,id:'e' }];
+  const game = newGame({ mode:'squad' },0);
+  const run = (action, now = 0, input = {}) => control(game,{ action,...input },bank,now,()=>0);
+  run('addTeam',0,{ name:'A' });
+  run('addTeam',0,{ name:'B' });
+  const [teamA,teamB] = game.teams.map(team => team.id);
+  run('addPlayer',0,{ name:'Ana',team:teamA });
+  run('addPlayer',0,{ name:'Alice',team:teamA });
+  run('addPlayer',0,{ name:'Bia',team:teamB });
+  const [ana,alice,bia] = game.players;
+  run('start');
+  const turn = (at, who, choice) => {
+    run('release',at);
+    assert.deepEqual(game.round.eligible,[who.id], 'só ' + who.name + ' responde');
+    const used = game.round.question.id;
+    answer(game,who.token,{ round:game.round.id,choice },at + 500);
+    run('reveal',at + 600);
+    run('next',at + 700);
+    return used;
+  };
+  const first = turn(1000, ana, 1);    // vez da A: Ana acerta
+  const second = turn(2000, bia, 0);   // vez da B: Bia erra
+  turn(3000, alice, 1);                // vez da A de novo: agora responde Alice (rodízio)
+  assert.notEqual(first, second, 'cada equipe recebe uma pergunta diferente');
+  assert.deepEqual(game.players.map(person => person.score),[10,10,0]);
+  assert.deepEqual(snapshot(game,'led','',4000).turn,{ team:teamB, player:bia.id });
+});
+
+test('Arena: etapas em ordem com as regras de cada modo, resultado por etapa e destaque individual', () => {
+  const bank = Array.from({ length:12 }, (_, index) => ({ ...q, id:'x' + index }));
+  const game = newGame({ mode:'arena' },0);
+  const run = (action, now = 0, input = {}) => control(game,{ action,...input },bank,now,()=>0);
+  run('addTeam',0,{ name:'A' });
+  run('addTeam',0,{ name:'B' });
+  const [teamA,teamB] = game.teams.map(team => team.id);
+  run('addPlayer',0,{ name:'Ana',team:teamA });
+  run('addPlayer',0,{ name:'Bia',team:teamB });
+  const [ana,bia] = game.players;
+  assert.throws(() => run('start'), /etapas/);
+  assert.throws(() => run('configure',0,{ title:'Arena', stages:[{ mode:'custom', rounds:1 }] }), /modo da etapa/);
+  run('configure',0,{ title:'Arena', stages:[{ mode:'easy', deck:'', rounds:1 },{ mode:'squad', deck:'', rounds:2 },{ mode:'duel', deck:'', rounds:1 }] });
+  run('start');
+  // Etapa 1, Cada um por si: Ana acerta com 15 s restantes, Bia erra.
+  assert.equal(snapshot(game,'led','',1).mode,'easy');
+  run('release',1000);
+  answer(game,ana.token,{ round:game.round.id,choice:1 },6000);
+  answer(game,bia.token,{ round:game.round.id,choice:0 },6000);
+  run('reveal',6100);
+  assert.throws(() => run('next',6200), /Avance para a próxima etapa/);
+  run('nextStage',6300);
+  // Etapa 2, Todos por um: vez da A (Ana acerta), depois da B (Bia acerta).
+  assert.equal(snapshot(game,'led','',6400).mode,'squad');
+  for (const [at, who] of [[7000, ana],[8000, bia]]) {
+    run('release',at);
+    answer(game,who.token,{ round:game.round.id,choice:1 },at + 100);
+    run('reveal',at + 200);
+    if (who === ana) run('next',at + 300);
+  }
+  run('nextStage',9000);
+  // Etapa 3, X1: Bia acerta mais rápido.
+  run('draw',9100,{ teamA,teamB });
+  run('release',9200);
+  answer(game,ana.token,{ round:game.round.id,choice:1 },11000);
+  answer(game,bia.token,{ round:game.round.id,choice:1 },10000);
+  run('reveal',11100);
+  assert.throws(() => run('nextStage',11200), /última etapa/);
+  run('end',11300);
+  assert.deepEqual([ana.score,bia.score],[25,20]);
+  const view = snapshot(game,'led','',11400);
+  assert.deepEqual(view.arena.results.map(result => result.winners),[[teamA],[teamA, teamB],[teamB]]);
+  assert.deepEqual(view.arena.results.map(result => result.points[teamA]),[15,10,0]);
+  assert.equal(view.mvp.name,'Ana');
+  assert.deepEqual(view.ranking.map(team => team.score),[25,20]);
 });

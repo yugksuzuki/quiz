@@ -84,7 +84,7 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 .timer-line b { color:var(--cyan); font-variant-numeric:tabular-nums; min-width:4ch; text-align:right; }
 .timer-line b.urgent { color:var(--red); }
 .answer-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; }
-.option { display:flex; align-items:center; justify-content:flex-start; min-height:70px; gap:.75rem; padding:.75rem; background:linear-gradient(135deg,#293951,#151d37); border:1px solid #536687; border-radius:11px; color:var(--ink); font-weight:790; text-align:left; overflow-wrap:anywhere; }
+.option { display:flex; align-items:center; justify-content:flex-start; min-height:70px; gap:.75rem; padding:.75rem; background:linear-gradient(135deg,#293951,#151d37); border:1px solid #536687; border-radius:11px; color:var(--ink); font-weight:790; text-align:left; overflow-wrap:break-word; hyphens:manual; }
 .option:disabled { opacity:.75; }
 .option b { display:grid; place-items:center; flex:none; font-size:.9em; width:2em; aspect-ratio:1; background:#405276; border:1px solid #7796bb; border-radius:7px; }
 .option.selected { border-color:var(--cyan); background:#113c52; opacity:1; }
@@ -308,3 +308,19 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 .perf-menu strong { display:block; font-size:.95rem; }
 .perf-menu small { display:block; margin-top:.15rem; color:var(--muted); font-weight:400; font-size:.82rem; line-height:1.35; }
 @media(max-width:580px) { .perf > summary span { display:none; } .perf > summary { padding:.45rem .55rem; } }
+
+/* Admin: etapas da Arena e informações da rodada */
+.stage-list { counter-reset:none; }
+.stage-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:end; gap:.75rem; }
+.stage-row > .fields { grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) minmax(5rem,.6fr); }
+.stage-row > .row { grid-column:2; justify-content:flex-end; }
+.list-item.stage-row > .stage-n { flex:none; align-self:start; margin-top:1.6rem; }
+@media(max-width:580px) { .stage-row > .fields { grid-template-columns:1fr; } }
+.stage-n { display:grid; place-items:center; width:2rem; height:2rem; flex:none; border-radius:50%; background:#0b2e40; color:var(--cyan); font-weight:800; align-self:center; }
+.stage-info { margin:0; padding:.55rem .75rem; border-radius:10px; background:#0c1b2e; border:1px solid var(--line); }
+
+/* Alternativas: linhas mais juntas quando quebram, sem partir palavras no meio, menos espaço interno */
+.option > span { line-height:1.12; text-wrap:balance; }
+.scene .option { padding-block:.7cqw; }
+/* Nome da etapa da Arena sobre o raio: sem card, com sombra escura para ficar legível */
+.stage-label { text-shadow:0 .15cqw .6cqw #000d, 0 0 .2cqw #000; }

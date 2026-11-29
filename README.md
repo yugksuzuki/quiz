@@ -14,10 +14,12 @@ Game quiz ao vivo com três telas sincronizadas e quatro modos de jogo. A admini
 
 - **Live** usa o banco de perguntas e aceita até 20 jogadores cadastrados, com no máximo 10 por equipe.
 - **Customizado** usa perguntas, duração e quantidade configuradas pelo administrador.
-- **Cada um por si** usa o banco de perguntas e recebe jogadores por QR Code e nome.
+- **Cada um por si** usa o banco de perguntas e recebe jogadores por QR Code e nome. O acerto vale os segundos inteiros que restavam no cronômetro de cada jogador (arredondados como o cronômetro mostra); errada, em branco ou fora do prazo vale zero.
+- **Todos por um** joga por turnos: em cada vez, uma equipe recebe uma pergunta diferente e um integrante responde por ela (em rodízio; com um único jogador cadastrado, a equipe usa um só aparelho). Cada acerto vale 10 pontos.
+- **Arena** é uma partida em etapas. O administrador escolhe a ordem dos modos (Cada um por si, Todos por um, X1 ou Live), o deck e as rodadas de cada etapa. Os jogadores são fixos e com equipe; os pontos individuais somam para a equipe, e o final mostra o placar por equipes, o vencedor de cada etapa e o destaque individual.
 - **X1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Só quem acerta mais rápido pontua (10 pontos); empate no mesmo décimo de segundo pontua os dois.
 
-Cada acerto vale 10 pontos (no X1, só o acerto mais rápido de cada duelo). O placar pode ser individual ou por equipes, conforme o modo.
+No Live, no Customizado e no Todos por um, cada acerto vale 10 pontos; no X1, só o acerto mais rápido de cada duelo; no Cada um por si, os segundos restantes. O placar pode ser individual ou por equipes, conforme o modo.
 
 ## Rodar e testar
 

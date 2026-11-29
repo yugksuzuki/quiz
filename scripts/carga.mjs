@@ -69,6 +69,7 @@ console.log(`entrada: ${tokens.length}/${PLAYERS} jogadores em ${Math.round(perf
 
 // 2) Rodadas: todos consultam a cada 1 s e respondem num momento aleatório entre 1 e 8 s.
 let correctAnswers = 0;
+let expectedPoints = 0;
 for (let round = 1; round <= ROUNDS; round++) {
   const { data: released } = await call('admin', 'POST', 'admin/' + id, { action: 'release' });
   const roundId = released.round.id;
@@ -93,15 +94,17 @@ for (let round = 1; round <= ROUNDS; round++) {
   if (closed.phase === 'open') await call('admin', 'POST', 'admin/' + id, { action: 'reveal' });
   const { data: revealed } = await call('admin', 'GET', 'admin/' + id);
   correctAnswers += revealed.round.status.filter(item => item.correct).length;
+  // Pontos que o servidor diz ter dado na rodada (Cada um por si: segundos restantes de cada acerto).
+  expectedPoints += Object.values(revealed.round.gains || {}).reduce((sum, value) => sum + value, 0);
   const ok = answers.filter(status => status === 200).length;
   console.log(`rodada ${round}: ${ok}/${tokens.length} respostas aceitas, registradas no servidor: ${revealed.round.answered}, ${Math.round((performance.now() - started) / 100) / 10} s`);
   await call('admin', 'POST', 'admin/' + id, { action: 'next' });
 }
 
-// 3) Conferência do placar: cada acerto vale 10 pontos, sem duplicar.
+// 3) Conferência do placar: a soma dos pontos dos jogadores bate com os pontos dados em cada rodada, sem duplicar.
 const { data: final } = await call('admin', 'GET', 'admin/' + id);
 const total = final.roster.reduce((sum, person) => sum + person.score, 0);
-console.log(`placar: ${total} pontos para ${correctAnswers} acertos (esperado ${correctAnswers * 10}) ${total === correctAnswers * 10 ? 'OK' : 'DIVERGENTE'}`);
+console.log(`placar: ${total} pontos em ${correctAnswers} acertos (esperado ${expectedPoints}) ${total === expectedPoints ? 'OK' : 'DIVERGENTE'}`);
 
 const percentile = (list, p) => Math.round([...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))]);
 console.log(`\natraso do banco: ${LATENCY} ms por consulta | consultas ao banco: ${queries}`);

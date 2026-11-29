@@ -1,4 +1,4 @@
-import { app, api, esc, inform, logo, topbar, loginPage, modes, phases, scenes, avatar, teamName, address, timer, updateTimers, options, scoreList, timeText, qr, stableKey } from './ui.js';
+import { app, api, esc, inform, logo, topbar, loginPage, modes, phases, scenes, avatar, teamName, address, timer, updateTimers, options, scoreList, timeText, qr, stableKey, stageModes } from './ui.js';
 
 let metadata;
 let game;
@@ -90,9 +90,9 @@ function dashboard() {
 function setupConfig() {
   return '<section class="card stack"><h2>Configuração</h2><form class="stack" data-form="configure"><div class="fields"><label class="span">Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label>'
     + '<label>Tempo por pergunta (segundos)<input type="number" name="duration" min="5" max="300" step="1" required value="' + game.duration + '"></label>'
-    + (game.mode === 'custom' ? '<label>Quantidade de perguntas<input type="number" name="count" min="1" max="200" required value="' + (game.count || 1) + '"></label>' : '')
-    + (is(game.mode, 'live', 'custom') ? '<label>Classificação<select name="rankedBy"><option value="players">Individual</option><option value="teams"' + (game.rankedBy === 'teams' ? ' selected' : '') + '>Por equipes</option></select></label>' : '')
-    + (game.mode !== 'custom' ? '<label class="span">Deck de perguntas<select name="deck">' + deckOptions(game.deck, 'Todos os decks') + '</select></label>' : '')
+    + (game.baseMode === 'custom' ? '<label>Quantidade de perguntas<input type="number" name="count" min="1" max="200" required value="' + (game.count || 1) + '"></label>' : '')
+    + (is(game.baseMode, 'live', 'custom') ? '<label>Classificação<select name="rankedBy"><option value="players">Individual</option><option value="teams"' + (game.rankedBy === 'teams' ? ' selected' : '') + '>Por equipes</option></select></label>' : '')
+    + (!is(game.baseMode, 'custom', 'arena') ? '<label class="span">Deck de perguntas<select name="deck">' + deckOptions(game.deck, 'Todos os decks') + '</select></label>' : '')
     + '</div><div>' + button('Salvar configuração', 'submit') + '</div></form></section>';
 }
 
@@ -107,19 +107,21 @@ function importTeams() {
       + (item.teams ? ', ' + item.teams + ' equipes' : '') + ')</option>').join('')
     + '</select></label><div class="row">' + button('Reaproveitar jogadores', 'submit', 'small')
     + button('Usar jogadores da última partida', 'importLast', 'small', last.id)
-    + (game.mode === 'duel' && lastLive && lastLive.id !== last.id ? button('Usar equipes do último Live', 'importLast', 'small', lastLive.id) : '')
+    + (game.baseMode === 'duel' && lastLive && lastLive.id !== last.id ? button('Usar equipes do último Live', 'importLast', 'small', lastLive.id) : '')
     + '</div></form><hr class="rule">';
 }
 
 function rosterEditor() {
-  if (game.mode === 'easy') return '';
+  if (game.baseMode === 'easy') return '';
   const person = game.roster.find(person => person.id === editing);
-  const forms = '<section class="card stack"><h2>Equipes</h2>' + importTeams() + '<form class="stack" data-form="addTeam"><label>Nome da equipe<input required name="name" maxlength="48"></label>'
+  const squadHint = is(game.baseMode, 'squad', 'arena')
+    ? '<p class="muted small-note">No Todos por um, a cada vez da equipe um integrante responde por ela, em rodízio. Para usar um único aparelho por equipe, cadastre um jogador por equipe (ex.: "Equipe A – tablet").</p>' : '';
+  const forms = '<section class="card stack"><h2>Equipes</h2>' + squadHint + importTeams() + '<form class="stack" data-form="addTeam"><label>Nome da equipe<input required name="name" maxlength="48"></label>'
     + '<div>' + button('Adicionar equipe', 'submit') + '</div></form>'
     + (game.teams.length ? '<ul class="list">' + game.teams.map(team => '<li class="list-item"><div class="seg"><strong>' + esc(team.name)
       + '</strong><span class="muted">' + game.roster.filter(person => person.team === team.id).length + ' jogador(es)</span></div>'
       + button('Renomear', 'renameTeam', 'small', team.id) + button('Remover', 'removeTeam', 'small danger', team.id) + '</li>').join('') + '</ul>' : '') + '</section>'
-    + '<section class="card stack"><div class="row between"><h2>Jogadores</h2><span class="pill">' + game.roster.length + (game.mode === 'live' ? ' / 20' : '') + '</span></div>'
+    + '<section class="card stack"><div class="row between"><h2>Jogadores</h2><span class="pill">' + game.roster.length + (game.baseMode === 'live' ? ' / 20' : '') + '</span></div>'
     + '<form class="stack" data-form="' + (person ? 'editPlayer' : 'addPlayer') + '"><div class="fields"><label>Nome<input name="name" required maxlength="80" value="' + esc(person?.name) + '"></label>'
     + '<label>Equipe<select name="team">' + teamOptions(person?.team) + '</select></label><label class="span">Foto opcional<input type="file" name="photo" accept="image/*"></label></div>'
     + '<div class="row">' + button(person ? 'Salvar jogador' : 'Adicionar jogador', 'submit') + (person ? button('Cancelar', 'cancelEdit') : '') + '</div></form>';
@@ -129,8 +131,22 @@ function rosterEditor() {
   return forms + (list ? '<ul class="list">' + list + '</ul>' : '') + '</section>';
 }
 
+// Arena: etapas em ordem (modo, deck e rodadas de cada uma). O rascunho só vai ao servidor ao salvar.
+let arenaDraft = null;
+function arenaEditor() {
+  arenaDraft ??= (game.arena?.stages || []).map(stage => ({ ...stage }));
+  const rows = arenaDraft.map((stage, index) => '<li class="list-item stage-row"><b class="stage-n">' + (index + 1) + '</b><div class="fields grow">'
+    + '<label>Modo<select data-stage="' + index + '" data-field="mode">' + stageModes.map(mode => '<option value="' + mode + '"' + (stage.mode === mode ? ' selected' : '') + '>' + modes[mode] + '</option>').join('') + '</select></label>'
+    + '<label>Deck<select data-stage="' + index + '" data-field="deck">' + deckOptions(stage.deck, 'Todos os decks') + '</select></label>'
+    + '<label>Rodadas<input type="number" min="1" max="50" step="1" data-stage="' + index + '" data-field="rounds" value="' + stage.rounds + '"></label></div>'
+    + '<div class="row">' + (index ? button('Subir', 'stageUp', 'small', index) : '') + button('Remover', 'stageRemove', 'small danger', index) + '</div></li>').join('');
+  return '<section class="card stack"><div><h2>Etapas da Arena</h2><p class="muted">Cada etapa segue as regras do modo escolhido. As perguntas saem do deck da etapa; no Controle ao vivo você também pode escolher a pergunta antes de liberar.</p></div>'
+    + (rows ? '<ol class="list stage-list">' + rows + '</ol>' : '<p class="muted">Nenhuma etapa ainda. Exemplo: Cada um por si, depois Todos por um e X1 no final.</p>')
+    + '<div class="row">' + button('Adicionar etapa', 'stageAdd', 'small') + button('Salvar etapas', 'stageSave', 'primary small') + '</div></section>';
+}
+
 function setupMain() {
-  return '<div class="stack">' + setupConfig() + rosterEditor() + (game.mode === 'custom'
+  return '<div class="stack">' + setupConfig() + (game.baseMode === 'arena' ? arenaEditor() : '') + rosterEditor() + (game.baseMode === 'custom'
     ? '<section class="card stack"><h2>Perguntas da partida</h2>'
       + (decks().length ? '<form class="stack" data-form="importDeck"><div class="fields"><label>Adicionar perguntas de um deck<select name="deck">' + deckOptions('', '') + '</select></label>'
         + '<label>Quantidade (sorteadas)<input type="number" name="count" min="1" max="200" value="' + Math.max(1, Math.min(200 - game.custom.length, game.count || 10)) + '"></label></div>'
@@ -144,7 +160,7 @@ function linksCard() {
   return '<aside class="stack"><section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
     + '<a class="button small" target="_blank" rel="noopener" href="' + address('jogador',game.id) + '">Abrir jogador</a>' + button('Copiar link dos jogadores', 'copy', 'small') + '</div>'
     + (metadata.current === game.id ? '<span class="pill green">Partida selecionada para acesso direto</span>' : '<p class="muted">Selecione esta partida para quem entra pelo endereço principal.</p>' + button('Selecionar para jogadores', 'select'))
-    + (game.mode === 'easy' ? '<hr class="rule"><div class="qr-box">' + qr(game.id) + '<b>QR Code da partida</b></div>' : '')
+    + (game.baseMode === 'easy' ? '<hr class="rule"><div class="qr-box">' + qr(game.id) + '<b>QR Code da partida</b></div>' : '')
     + '</section>'
     + (tab === 'setup' && game.phase === 'setup' ? '<section class="card stack"><h2>Controle ao vivo</h2><p class="muted">Ao iniciar, a apresentação aparece no LED.</p>'
       + button('Iniciar quiz', 'start', 'primary') + '</section>' : '')
@@ -161,8 +177,9 @@ function drawForm() {
 
 function releaseForm() {
   if (!(game.mode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready'))) return '';
-  const available = metadata.questions.filter(question => !game.used.includes(question.id) && (!game.deck || question.deck === game.deck));
-  return '<form class="stack" data-form="release">' + (game.mode !== 'custom' && available.length
+  const deck = game.arena ? game.arena.stages[game.arena.stage]?.deck : game.deck;
+  const available = metadata.questions.filter(question => !game.used.includes(question.id) && (!deck || question.deck === deck));
+  return '<form class="stack" data-form="release">' + (game.baseMode !== 'custom' && available.length
     ? '<label>Pergunta do banco<select name="question"><option value="">Próxima disponível</option>'
       + available.map(question => '<option value="' + question.id + '"' + (selectedQuestion === question.id ? ' selected' : '') + '>' + esc(question.prompt) + '</option>').join('')
       + '</select></label>' : '') + '<div>' + button('Liberar pergunta', 'submit', 'primary') + '</div></form>';
@@ -174,7 +191,7 @@ function replayCard() {
   const teams = game.roster.length > 0;
   return '<section class="card stack" id="replay"><div><h2>Alterar a jogabilidade</h2><p class="muted">A partida encerrada fica salva no histórico. A próxima começa do zero, no modo que você escolher.</p></div>'
     + '<form class="stack" data-form="replay"><div class="fields"><label>Modo de jogo<select name="mode">'
-    + Object.entries(modes).map(([id, label]) => '<option value="' + id + '"' + (id === game.mode ? ' selected' : '') + '>' + label + '</option>').join('')
+    + Object.entries(modes).map(([id, label]) => '<option value="' + id + '"' + (id === game.baseMode ? ' selected' : '') + '>' + label + '</option>').join('')
     + '</select></label><label>Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label></div>'
     + (teams ? '<label class="check"><input type="checkbox" name="keep" checked> Manter os jogadores desta partida (com fotos e equipes, se houver)</label>'
       + '<p class="muted small-note">No modo Cada um por si, os jogadores entram pelo QR Code, então as equipes não são copiadas.</p>' : '')
@@ -189,9 +206,22 @@ function liveMain() {
   const controls = [game.scene === 'neutral' ? button('Voltar à cena da rodada', 'restore') : button('Exibir tela neutra', 'neutral')];
   if (game.phase === 'open') controls.unshift(button('Fechar respostas', 'close'));
   if (game.phase === 'closed') controls.unshift(button('Liberar resultado', 'reveal', 'primary'));
-  if (game.phase === 'revealed' && (game.mode !== 'custom' || game.roundNumber < game.count)) {
+  // Arena: etapa atual, rodadas da etapa e passagem para a próxima etapa.
+  const arena = game.arena;
+  const stageDone = arena && arena.round >= (arena.stages[arena.stage]?.rounds || 0);
+  const hasNextStage = arena && arena.stage + 1 < arena.total;
+  if (game.phase === 'revealed' && (game.baseMode !== 'custom' || game.roundNumber < game.count) && !stageDone) {
     controls.unshift(button(game.mode === 'duel' ? 'Preparar próximo duelo' : 'Preparar próxima pergunta', 'next', 'primary'));
   }
+  if (arena && hasNextStage && is(game.phase, 'intro', 'ready', 'revealed')) {
+    controls.unshift(button('Próxima etapa: ' + modes[arena.stages[arena.stage + 1].mode], 'nextStage', stageDone ? 'primary' : ''));
+  }
+  const stageInfo = arena ? '<p class="stage-info"><strong>Etapa ' + (arena.stage + 1) + ' de ' + arena.total + ': ' + modes[game.mode] + '</strong>, rodada '
+    + Math.min(arena.round, arena.stages[arena.stage].rounds) + ' de ' + arena.stages[arena.stage].rounds
+    + (stageDone ? (hasNextStage ? '. Etapa concluída: avance para a próxima.' : '. Última etapa concluída: encerre a partida.') : '') + '</p>' : '';
+  // Todos por um: equipe da vez e quem responde por ela.
+  const turnPerson = game.turn && game.roster.find(person => person.id === game.turn.player);
+  const turnInfo = turnPerson ? '<p class="stage-info">Vez da equipe <strong>' + esc(teamName(game, game.turn.team)) + '</strong>, responde <strong>' + esc(turnPerson.name) + '</strong>.</p>' : '';
   if (game.phase !== 'final') controls.push(button('Encerrar partida', 'end', 'danger'));
   // Ajuste do tempo no meio da partida (entre perguntas): vale a partir da próxima.
   const timing = !['open', 'final'].includes(game.phase) ? '<form class="row" data-form="setDuration"><label class="grow">Tempo por pergunta (segundos)'
@@ -205,10 +235,10 @@ function liveMain() {
       : statuses.has(person.id) ? game.phase === 'open' ? 'Aguardando' : 'Sem resposta' : person.claimed ? 'Perfil em uso' : 'Perfil livre';
     return '<li class="list-item">' + avatar(person) + '<div class="seg"><strong>' + esc(person.name) + '</strong><span class="muted">' + esc(teamName(game,person.team) || progress)
       + (person.team ? ' · ' + esc(progress) : '') + '</span></div>'
-      + (person.claimed && game.mode !== 'easy' && game.phase !== 'final' ? button('Liberar perfil', 'resetPlayer', 'small', person.id) : '') + '</li>';
+      + (person.claimed && game.baseMode !== 'easy' && game.phase !== 'final' ? button('Liberar perfil', 'resetPlayer', 'small', person.id) : '') + '</li>';
   }).join('');
   return '<div class="stack">' + replayCard() + '<section class="card stack"><div class="row between"><h2>Controle ao vivo</h2><span class="pill">' + phases[game.phase] + '</span></div>'
-    + '<p class="muted">No LED · ' + scenes[game.scene] + '</p>' + drawForm()
+    + '<p class="muted">No LED: ' + scenes[game.scene] + '</p>' + stageInfo + turnInfo + drawForm()
     + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
     + releaseForm() + '<div class="row">' + controls.join('') + '</div>' + (timing ? '<hr class="rule">' + timing : '') + '</section>'
     + (round ? '<section class="card stack"><div class="row between"><span class="font-semibold text-team-a">Rodada ' + game.roundNumber + '</span><span class="pill">'
@@ -221,7 +251,7 @@ function liveMain() {
 function render() {
   app.innerHTML = topbar('<a class="button small" href="/admin">Partidas</a>' + button('Sair', 'logout', 'small'))
     + '<main class="wrap">' + (game
-      ? '<div class="row between title-row"><div class="stack gap-2!"><span class="pill">' + modes[game.mode] + '</span><h1>' + esc(game.title) + '</h1></div><span class="pill rose">' + phases[game.phase] + '</span></div>'
+      ? '<div class="row between title-row"><div class="stack gap-2!"><span class="pill">' + modes[game.baseMode] + '</span><h1>' + esc(game.title) + '</h1></div><span class="pill rose">' + phases[game.phase] + '</span></div>'
         + '<div class="tabs" role="tablist" aria-label="Área administrativa">'
         + (game.phase === 'setup' ? '<button role="tab" data-action="setup" aria-selected="' + (tab === 'setup') + '">Preparação</button>' : '')
         + '<button role="tab" data-action="live" aria-selected="' + (tab === 'live') + '">Controle ao vivo</button>'
@@ -232,6 +262,7 @@ function render() {
 }
 
 async function load(id = query()) {
+  arenaDraft = null;
   try {
     metadata = await api('admin');
     game = id ? await api('admin/' + encode(id)) : null;
@@ -377,6 +408,23 @@ async function handleClick(event) {
     target.closest('form').requestSubmit();
     return;
   }
+  // Editor de etapas da Arena (rascunho local; vai ao servidor em "Salvar etapas").
+  if (['stageAdd', 'stageRemove', 'stageUp'].includes(action)) {
+    const index = Number(value);
+    if (action === 'stageAdd') arenaDraft.push({ mode: stageModes[arenaDraft.length % stageModes.length], deck: '', rounds: 5 });
+    if (action === 'stageRemove') arenaDraft.splice(index, 1);
+    if (action === 'stageUp' && index > 0) [arenaDraft[index - 1], arenaDraft[index]] = [arenaDraft[index], arenaDraft[index - 1]];
+    render();
+    return;
+  }
+  if (action === 'stageSave') {
+    if (await send('configure', { title: game.title, stages: arenaDraft })) {
+      arenaDraft = null;
+      inform('Etapas salvas.');
+    }
+    render();
+    return;
+  }
   if (action === 'bankMore') {
     bankLimit += 40;
     render();
@@ -448,6 +496,11 @@ export function startAdmin() {
   app.addEventListener('click', handleClick);
   app.addEventListener('change', event => {
     if (event.target.name === 'question') selectedQuestion = event.target.value;
+    if (event.target.dataset.stage !== undefined && arenaDraft) {
+      const stage = arenaDraft[Number(event.target.dataset.stage)];
+      const field = event.target.dataset.field;
+      stage[field] = field === 'rounds' ? Number(event.target.value) : event.target.value;
+    }
     if (event.target.name === 'bankDeck') {
       bankDeck = event.target.value;
       bankLimit = 40;
