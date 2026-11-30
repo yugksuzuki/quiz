@@ -87,16 +87,16 @@ export function enterScene(root, scene, previousScores) {
   setTimeout(() => timeline.progress(1), scene === 'draw' ? 5500 : 3200);
 
   let start = 0;
-  const boltWrap = root.querySelector('.bolt-wrap');
-  if (boltWrap) {
-    const flash = root.querySelector('.flash');
-    timeline.fromTo(boltWrap, { clipPath: 'inset(0% 0% 100% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.42, ease: 'power3.in' }, 0);
-    timeline.fromTo(flash, { opacity: 0 }, { opacity: 0.45, duration: 0.05, ease: 'none' }, 0.42);
-    timeline.to(flash, { opacity: 0, duration: 0.6 }, 0.47);
-    timeline.call(strike, [], 0.42);
-    timeline.from(root.querySelector('.stage-logo'), { scale: 0.55, opacity: 0, y: -50, duration: 0.8 }, 0.44);
-    timeline.from(root.querySelector('.caption'), { y: 16, opacity: 0, duration: 0.6 }, 0.75);
-    start = 0.55;
+  // Sem o raio: o telão pisca, a logo entra e as partículas descarregam.
+  const flash = root.querySelector('.flash');
+  if (flash) {
+    timeline.fromTo(flash, { opacity: 0 }, { opacity: 0.45, duration: 0.05, ease: 'none' }, 0.1);
+    timeline.to(flash, { opacity: 0, duration: 0.6 }, 0.15);
+    timeline.call(strike, [], 0.1);
+    timeline.from(root.querySelector('.stage-logo'), { scale: 0.55, opacity: 0, y: -50, duration: 0.8 }, 0.12);
+    const caption = root.querySelector('.caption');
+    if (caption) timeline.from(caption, { y: 16, opacity: 0, duration: 0.6 }, 0.45);
+    start = 0.3;
   }
 
   if (scene === 'draw') spinReels(root, timeline);

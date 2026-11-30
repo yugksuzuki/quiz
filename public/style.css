@@ -193,8 +193,8 @@ label { display:grid; gap:.35rem; font-weight:680; font-size:.93rem; min-width:0
 .option.dim { scale:.96; opacity:.45; animation:shrink-dim .4s ease both; }
 
 /* Quem acertou ou venceu cresce; quem errou recua (telão) */
-.member.is-hit { scale:1.16; z-index:1; }
-.member.is-win { scale:1.38; }
+.member.is-hit { scale:1.05; z-index:1; }
+.member.is-win { scale:1.1; }
 .member.is-hit .avatar { border-color:var(--green)!important; }
 .member.is-miss { scale:.86; }
 .member.is-miss .avatar { border-color:var(--red)!important; filter:grayscale(1) brightness(.5); }
@@ -231,14 +231,6 @@ label.check { display:flex; align-items:center; gap:.6rem; font-weight:600; }
 label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(--cyan); }
 .small-note { font-size:.875rem; }
 
-/* Raio ⚡ da referência: atravessa o telão de cima a baixo, atrás da logo e das equipes */
-.bolt-wrap { position:absolute; top:0; bottom:0; left:50%; width:20cqw; translate:-50% 0; z-index:0; pointer-events:none; }
-.bolt { display:block; width:100%; height:100%; overflow:visible; }
-
-.bolt-glow { opacity:.9; animation:electric 7s steps(1,end) infinite; }
-.bolt-core { fill:none; stroke:#f4f0ff; stroke-width:1.6; stroke-linejoin:round; vector-effect:non-scaling-stroke; opacity:.6; }
-/* Cintilação elétrica: quase sempre estável, com dois tremores rápidos por ciclo */
-@keyframes electric { 0%,100% { opacity:.9; } 71% { opacity:.45; } 72% { opacity:1; } 73% { opacity:.55; } 74% { opacity:.9; } 88% { opacity:.6; } 89% { opacity:.95; } }
 .flash { position:absolute; inset:0; z-index:2; background:#ece7ff; opacity:0; pointer-events:none; }
 .stage-core { position:relative; }
 /* Jogador sem foto: silhueta na cor da equipe */
@@ -324,3 +316,39 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 .scene .option { padding-block:.7cqw; }
 /* Nome da etapa da Arena sobre o raio: sem card, com sombra escura para ficar legível */
 .stage-label { text-shadow:0 .15cqw .6cqw #000d, 0 0 .2cqw #000; }
+
+/* Jogadores: a grade ocupa toda a área da equipe e a foto cresce até preencher a célula (qualquer número de jogadores).
+   Cada célula é um container: cqw/cqh dos filhos valem a célula, não o quadro. */
+.cloud { margin:0; padding:0; list-style:none; display:grid; width:100%; height:100%; min-height:0; gap:1.2cqw;
+  grid-template-columns:repeat(var(--cols),minmax(0,1fr)); grid-template-rows:repeat(var(--rows),minmax(0,1fr)); }
+.cloud .member { container-type:size; min-width:0; min-height:0; display:grid; grid-template-rows:minmax(0,1fr) auto auto; justify-items:center; align-items:center; }
+.cloud .member > * { --n:min(14cqw,10cqh); --av:min(100cqw,calc(100cqh - var(--n) * 1.6)); }
+.cloud .member.has-tag > * { --av:min(100cqw,calc(100cqh - var(--n) * 3.1)); }
+.cloud .member .avatar { width:var(--av); height:var(--av); font-size:calc(var(--av) * .36); border-width:max(2px,calc(var(--av) * .035)); }
+.cloud .member span { max-width:100%; margin-top:calc(var(--n) * .25); font-size:var(--n); line-height:1.15; }
+.cloud .member em { margin-top:calc(var(--n) * .2); font-size:calc(var(--n) * .72); line-height:1.2; padding:.05em .6em; }
+/* Colunas e linhas por atributo (a CSP da página não permite style inline). */
+.cloud[data-cols="1"] { --cols:1; } .cloud[data-rows="1"] { --rows:1; }
+.cloud[data-cols="2"] { --cols:2; } .cloud[data-rows="2"] { --rows:2; }
+.cloud[data-cols="3"] { --cols:3; } .cloud[data-rows="3"] { --rows:3; }
+.cloud[data-cols="4"] { --cols:4; } .cloud[data-rows="4"] { --rows:4; }
+.cloud[data-cols="5"] { --cols:5; } .cloud[data-rows="5"] { --rows:5; }
+.cloud[data-cols="6"] { --cols:6; } .cloud[data-rows="6"] { --rows:6; }
+.cloud[data-cols="7"] { --cols:7; } .cloud[data-rows="7"] { --rows:7; }
+.cloud[data-cols="8"] { --cols:8; } .cloud[data-rows="8"] { --rows:8; }
+.cloud[data-cols="9"] { --cols:9; } .cloud[data-rows="9"] { --rows:9; }
+.cloud[data-cols="10"] { --cols:10; } .cloud[data-rows="10"] { --rows:10; }
+.cloud[data-cols="11"] { --cols:11; } .cloud[data-rows="11"] { --rows:11; }
+.cloud[data-cols="12"] { --cols:12; } .cloud[data-rows="12"] { --rows:12; }
+.cloud[data-cols="13"] { --cols:13; } .cloud[data-rows="13"] { --rows:13; }
+.cloud[data-cols="14"] { --cols:14; } .cloud[data-rows="14"] { --rows:14; }
+.cloud[data-cols="15"] { --cols:15; } .cloud[data-rows="15"] { --rows:15; }
+.cloud[data-cols="16"] { --cols:16; } .cloud[data-rows="16"] { --rows:16; }
+.cloud[data-cols="17"] { --cols:17; } .cloud[data-rows="17"] { --rows:17; }
+.cloud[data-cols="18"] { --cols:18; } .cloud[data-rows="18"] { --rows:18; }
+.cloud[data-cols="19"] { --cols:19; } .cloud[data-rows="19"] { --rows:19; }
+.cloud[data-cols="20"] { --cols:20; } .cloud[data-rows="20"] { --rows:20; }
+.cloud[data-cols="21"] { --cols:21; } .cloud[data-rows="21"] { --rows:21; }
+.cloud[data-cols="22"] { --cols:22; } .cloud[data-rows="22"] { --rows:22; }
+.cloud[data-cols="23"] { --cols:23; } .cloud[data-rows="23"] { --rows:23; }
+.cloud[data-cols="24"] { --cols:24; } .cloud[data-rows="24"] { --rows:24; }
