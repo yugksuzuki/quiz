@@ -1,4 +1,4 @@
-import { app, api, esc, inform, logo, topbar, loginPage, modes, phases, scenes, avatar, teamName, address, timer, updateTimers, options, scoreList, timeText, qr, stableKey, stageModes } from './ui.js';
+import { app, api, esc, inform, logo, topbar, loginPage, modes, phases, scenes, avatar, teamName, address, timer, updateTimers, options, scoreList, timeText, qr, stableKey, stageModes, ask } from './ui.js';
 
 let metadata;
 let game;
@@ -10,6 +10,8 @@ let polling = false;
 let busy = false;
 let mutation = 0;
 let poller;
+// Desenho do LED (vem de app.js) para a miniatura "No LED agora".
+let ledPreview = () => '';
 
 const query = () => new URLSearchParams(location.search).get('partida') || '';
 const encode = encodeURIComponent;
@@ -156,15 +158,54 @@ function setupMain() {
     : '') + '</div>';
 }
 
+// Painel de sons (estilo instant buttons): cada botão toca no LED em até ~1 segundo.
+const soundButtons = [
+  ['aplausos', 'Aplausos', 'c1'], ['tambores', 'Rufar de tambores', 'c2'], ['suspense', 'Suspense', 'c3'], ['tictac', 'Tic-tac', 'c4'],
+  ['acerto', 'Acertou!', 'c5'], ['erro', 'Errou', 'c6'], ['tempo', 'Tempo!', 'c7'], ['vitoria', 'Vitória', 'c8'],
+  ['buzina', 'Buzina', 'c9'], ['badumtss', 'Ba-dum-tss', 'c10'], ['whoosh', 'Whoosh', 'c11'], ['atencao', 'Atenção', 'c12'],
+];
+function soundBoard() {
+  return '<section class="card stack"><div><h2>Sons no LED</h2><p class="muted small-note">Toca no telão em até 1 segundo. No LED, clique em "Ativar som" uma vez ao abrir a página.</p></div>'
+    + '<div class="soundboard">' + soundButtons.map(([id, label, color]) => '<button type="button" class="instant ' + color + '" data-action="sound" data-value="' + id + '">'
+      + '<span class="instant-cap" aria-hidden="true"></span><span class="instant-label">' + label + '</span></button>').join('') + '</div></section>';
+}
+
+// Miniatura do LED: o mesmo desenho do telão, em escala, com os dados que o admin já recebe (sem consulta extra).
+function previewCard() {
+  if (!game || game.phase === 'setup' || tab !== 'live') return '';
+  return '<section class="card stack"><div class="row between"><h2>No LED agora</h2><span class="pill">' + scenes[game.scene] + '</span></div>'
+    + '<div class="arena mini" aria-label="Miniatura do LED"><div class="led-bg" aria-hidden="true"></div><div class="stage-frame">' + ledPreview(game) + '</div></div></section>';
+}
+
+// Consumo estimado na Vercel (cada consulta ao servidor é uma execução da função).
+// Números aproximados pelo ritmo das telas; o valor real fica no painel da Vercel (Usage).
+function usageCard() {
+  if (!game) return '';
+  const live = !is(game.phase, 'setup', 'final');
+  const players = game.baseMode === 'easy' ? game.roster.length : game.roster.filter(person => person.claimed).length;
+  const led = live ? 60 : 20;
+  const admin = is(game.phase, 'open', 'closed', 'draw') ? 55 : live ? 24 : 0;
+  // Jogadores: 1 consulta compartilhada por segundo (CDN) + consultas próprias só quando a rodada muda.
+  const shared = players ? (live ? 60 : 20) + 25 : 0;
+  const own = live ? players * 4 : 0;
+  const now = led + admin + shared + own;
+  const before = led + admin + (players ? players * (live ? 60 : 20) + players * 25 : 0);
+  const fmt = value => new Intl.NumberFormat('pt-BR').format(Math.round(value));
+  return '<section class="card stack"><h2>Consumo estimado</h2>'
+    + '<p class="usage"><b>~' + fmt(now) + '</b> execuções por minuto<br><span class="muted">~' + fmt(now * 60) + ' por hora, com ' + players + ' jogador' + (players === 1 ? '' : 'es') + ' conectado' + (players === 1 ? '' : 's') + '</span></p>'
+    + (players >= 3 ? '<p class="muted small-note">Sem a otimização seriam ~' + fmt(before) + ' por minuto. Os celulares dividem uma mesma consulta guardada por 1 segundo na CDN.</p>' : '')
+    + '<p class="muted small-note">Estimativa. O número real está no painel da Vercel, em Usage.</p></section>';
+}
+
 function linksCard() {
-  return '<aside class="stack"><section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
+  return '<aside class="stack">' + previewCard() + (game.phase !== 'setup' ? soundBoard() : '') + '<section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
     + '<a class="button small" target="_blank" rel="noopener" href="' + address('jogador',game.id) + '">Abrir jogador</a>' + button('Copiar link dos jogadores', 'copy', 'small') + '</div>'
     + (metadata.current === game.id ? '<span class="pill green">Partida selecionada para acesso direto</span>' : '<p class="muted">Selecione esta partida para quem entra pelo endereço principal.</p>' + button('Selecionar para jogadores', 'select'))
     + (game.baseMode === 'easy' ? '<hr class="rule"><div class="qr-box">' + qr(game.id) + '<b>QR Code da partida</b></div>' : '')
     + '</section>'
     + (tab === 'setup' && game.phase === 'setup' ? '<section class="card stack"><h2>Controle ao vivo</h2><p class="muted">Ao iniciar, a apresentação aparece no LED.</p>'
       + button('Iniciar quiz', 'start', 'primary') + '</section>' : '')
-    + '</aside>';
+    + (game.phase === 'setup' ? soundBoard() : '') + usageCard() + '</aside>';
 }
 
 function drawForm() {
@@ -213,8 +254,10 @@ function liveMain() {
   if (game.phase === 'revealed' && (game.baseMode !== 'custom' || game.roundNumber < game.count) && !stageDone) {
     controls.unshift(button(game.mode === 'duel' ? 'Preparar próximo duelo' : 'Preparar próxima pergunta', 'next', 'primary'));
   }
+  // Ações que não têm volta ficam separadas, longe de "Preparar próxima pergunta", e pedem confirmação.
+  const critical = [];
   if (arena && hasNextStage && is(game.phase, 'intro', 'ready', 'revealed')) {
-    controls.unshift(button('Próxima etapa: ' + modes[arena.stages[arena.stage + 1].mode], 'nextStage', stageDone ? 'primary' : ''));
+    critical.push(button('Próxima etapa: ' + modes[arena.stages[arena.stage + 1].mode], 'nextStage', stageDone ? 'primary' : ''));
   }
   const stageInfo = arena ? '<p class="stage-info"><strong>Etapa ' + (arena.stage + 1) + ' de ' + arena.total + ': ' + modes[game.mode] + '</strong>, rodada '
     + Math.min(arena.round, arena.stages[arena.stage].rounds) + ' de ' + arena.stages[arena.stage].rounds
@@ -222,7 +265,7 @@ function liveMain() {
   // Todos por um: equipe da vez e quem responde por ela.
   const turnPerson = game.turn && game.roster.find(person => person.id === game.turn.player);
   const turnInfo = turnPerson ? '<p class="stage-info">Vez da equipe <strong>' + esc(teamName(game, game.turn.team)) + '</strong>, responde <strong>' + esc(turnPerson.name) + '</strong>.</p>' : '';
-  if (game.phase !== 'final') controls.push(button('Encerrar partida', 'end', 'danger'));
+  if (game.phase !== 'final') critical.push(button('Encerrar partida', 'end', 'danger'));
   // Ajuste do tempo no meio da partida (entre perguntas): vale a partir da próxima.
   const timing = !['open', 'final'].includes(game.phase) ? '<form class="row" data-form="setDuration"><label class="grow">Tempo por pergunta (segundos)'
     + '<input type="number" name="duration" min="5" max="300" step="1" required value="' + game.duration + '"></label>'
@@ -240,7 +283,8 @@ function liveMain() {
   return '<div class="stack">' + replayCard() + '<section class="card stack"><div class="row between"><h2>Controle ao vivo</h2><span class="pill">' + phases[game.phase] + '</span></div>'
     + '<p class="muted">No LED: ' + scenes[game.scene] + '</p>' + stageInfo + turnInfo + drawForm()
     + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
-    + releaseForm() + '<div class="row">' + controls.join('') + '</div>' + (timing ? '<hr class="rule">' + timing : '') + '</section>'
+    + releaseForm() + '<div class="row">' + controls.join('') + '</div>' + (timing ? '<hr class="rule">' + timing : '')
+    + (critical.length ? '<div class="critical-zone"><span class="critical-label">Ações sem volta</span><div class="row">' + critical.join('') + '</div></div>' : '') + '</section>'
     + (round ? '<section class="card stack"><div class="row between"><span class="font-semibold text-team-a">Rodada ' + game.roundNumber + '</span><span class="pill">'
       + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
       + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
@@ -268,16 +312,24 @@ async function load(id = query()) {
     game = id ? await api('admin/' + encode(id)) : null;
     tab = !game || game.phase === 'setup' ? 'setup' : 'live';
     render();
-    clearInterval(poller);
-    if (game) poller = setInterval(poll, 1100);
+    clearTimeout(poller);
+    if (game) schedulePoll();
   } catch (error) {
     if (error.status === 401) {
-      clearInterval(poller);
+      clearTimeout(poller);
       loginPage('admin', id, load);
       return;
     }
     app.innerHTML = topbar() + '<main class="wrap"><p>' + esc(error.message) + '</p><a href="/admin" class="button">Voltar às partidas</a></main>';
   }
+}
+
+// Ritmo da consulta: 1,1 s com pergunta aberta ou sorteio (contagem de respostas ao vivo), 2,5 s entre
+// rodadas, 5 s com a aba em segundo plano. Menos execuções na Vercel sem atrasar o controle.
+function schedulePoll() {
+  clearTimeout(poller);
+  const delay = document.hidden ? 5000 : game && is(game.phase, 'open', 'closed', 'draw') ? 1100 : 2500;
+  poller = setTimeout(() => poll().finally(schedulePoll), delay);
 }
 
 async function poll() {
@@ -382,7 +434,7 @@ async function handleForm(event) {
       if (action === 'addPlayer' || action === 'editPlayer') {
         payload = { name:input.name, team:input.team, photo:await photoData(input.photo), id:editing };
       }
-      if (action === 'import' && game.roster.length && !confirm('Substituir os jogadores e equipes desta partida?')) return;
+      if (action === 'import' && game.roster.length && !await ask({ title:'Substituir os jogadores?', body:'Os jogadores e equipes desta partida serão trocados pelos da partida escolhida.', confirm:'Substituir', danger:true })) return;
       if (!await send(action, payload)) return;
     }
     editing = '';
@@ -397,6 +449,63 @@ async function handleForm(event) {
   } finally {
     busy = false;
     submit.disabled = false;
+  }
+}
+
+// Placar atual em linhas curtas, para a janela de confirmação.
+function standings() {
+  return game.ranking.slice(0, 4).map(item => item.rank + 'º ' + item.name + ': ' + item.score + ' pts');
+}
+
+// Janela de confirmação de cada ação sensível (false = cancelada).
+async function confirmAction(action, value) {
+  if (action === 'end') {
+    const arena = game.arena;
+    return ask({
+      title: 'Encerrar a partida?', danger: true, confirm: 'Encerrar partida',
+      body: 'O LED mostra o placar final e os jogadores não respondem mais. Não dá para desfazer.',
+      details: ['Rodada ' + game.roundNumber + (arena ? ', etapa ' + (arena.stage + 1) + ' de ' + arena.total : ''),
+        ...(game.round && game.phase === 'open' ? ['Há uma pergunta aberta: ela será descartada.'] : []), ...standings()],
+    });
+  }
+  if (action === 'nextStage') {
+    const arena = game.arena;
+    const current = arena.stages[arena.stage];
+    const next = arena.stages[arena.stage + 1];
+    const played = Math.min(arena.round, current.rounds);
+    return ask({
+      title: 'Avançar para a etapa ' + (arena.stage + 2) + ': ' + modes[next.mode] + '?', confirm: 'Avançar etapa', danger: played < current.rounds,
+      body: 'A etapa atual (' + modes[game.mode] + ') termina aqui e o LED mostra a apresentação da próxima. Não dá para voltar.',
+      details: [played < current.rounds ? 'Atenção: a etapa atual ainda tem rodadas. Jogadas ' + played + ' de ' + current.rounds + '.' : 'Etapa atual concluída: ' + played + ' de ' + current.rounds + ' rodadas.',
+        'Próxima: ' + next.rounds + ' rodada' + (next.rounds === 1 ? '' : 's') + ' de ' + modes[next.mode] + '.', ...standings()],
+    });
+  }
+  const simple = {
+    importLast: game?.roster.length && ['Substituir os jogadores?', 'Os jogadores e equipes desta partida serão trocados pelos da última partida.', 'Substituir', true],
+    removePlayer: ['Remover este jogador?', 'Ele sai da partida junto com os pontos.', 'Remover', true],
+    deleteBank: ['Excluir esta pergunta?', 'Ela sai do banco de perguntas.', 'Excluir', true],
+    removeCustom: ['Excluir esta pergunta?', 'Ela sai das perguntas desta partida.', 'Excluir', true],
+    resetPlayer: ['Liberar este perfil?', 'O aparelho atual perde o acesso e o perfil pode ser escolhido em outro dispositivo.', 'Liberar perfil', false],
+    deleteDeck: ['Excluir o deck "' + deckName(value) + '"?', 'O deck e todas as perguntas dele serão excluídos. Isso não pode ser desfeito.', 'Excluir deck', true],
+    removeTeam: ['Remover a equipe?', 'Os jogadores dela ficam sem equipe.', 'Remover', true],
+    close: ['Fechar as respostas agora?', 'Quem ainda não respondeu fica sem pontos nesta rodada.', 'Fechar respostas', false],
+  }[action];
+  if (!simple) return true;
+  const [title, body, confirm, danger] = simple;
+  return ask({ title, body, confirm, danger });
+}
+
+// Som: envia direto, sem travar o resto do painel (dá para apertar vários seguidos).
+let soundAt = 0;
+async function playSound(target, value) {
+  if (Date.now() - soundAt < 350) return;
+  soundAt = Date.now();
+  target.classList.add('is-pressed');
+  setTimeout(() => target.classList.remove('is-pressed'), 300);
+  try {
+    await api('admin/' + game.id, { action:'sound', sound:value });
+  } catch (error) {
+    inform(error.message, true);
   }
 }
 
@@ -456,13 +565,11 @@ async function handleClick(event) {
     }
     return;
   }
-  if (action === 'end' && !confirm('Encerrar a partida e mostrar o placar final?')) return;
-  if (action === 'importLast' && game.roster.length && !confirm('Substituir os jogadores e equipes desta partida?')) return;
-  if (['removePlayer','deleteBank','removeCustom'].includes(action) && !confirm('Confirma a exclusão?')) return;
-  if (action === 'resetPlayer' && !confirm('Liberar este perfil para acesso em outro dispositivo?')) return;
-  if (action === 'deleteDeck' && !confirm('Excluir o deck "' + deckName(value) + '" e todas as perguntas dele? Isso não pode ser desfeito.')) return;
-  if (action === 'removeTeam' && !confirm('Remover a equipe? Os jogadores dela ficam sem equipe.')) return;
-  if (action === 'close' && !confirm('Fechar as respostas agora? Quem não respondeu fica sem pontos.')) return;
+  if (action === 'sound') {
+    playSound(target, value);
+    return;
+  }
+  if (!await confirmAction(action, value)) return;
   let name;
   if (action === 'renameTeam') {
     name = prompt('Novo nome da equipe', teamName(game, value))?.trim();
@@ -491,7 +598,9 @@ async function handleClick(event) {
   }
 }
 
-export function startAdmin() {
+export function startAdmin(renderLed) {
+  if (renderLed) ledPreview = renderLed;
+  document.addEventListener('visibilitychange', () => { if (game && !document.hidden) schedulePoll(); });
   app.addEventListener('submit', handleForm);
   app.addEventListener('click', handleClick);
   app.addEventListener('change', event => {

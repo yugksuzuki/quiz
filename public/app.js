@@ -119,8 +119,78 @@ function setupLed() {
   if (document.getElementById('arena')) return;
   document.body.classList.add('led-page');
   if (!lite) loadBackground();
-  app.innerHTML = topbar(performanceControl() + '<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
-    + '<main class="led-wrap"><div class="arena" id="arena" aria-label="Transmissão do quiz"><canvas class="fx-canvas" aria-hidden="true"></canvas><div id="stage" class="stage-frame"></div></div></main>';
+  app.innerHTML = topbar(performanceControl() + soundControl() + '<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
+    + '<main class="led-wrap"><div class="arena" id="arena" aria-label="Transmissão do quiz">' + ledBackground
+    + '<canvas class="fx-canvas" aria-hidden="true"></canvas><div id="stage" class="stage-frame"></div>'
+    // Vídeo de abertura da tela neutra: fica sempre na página (já baixado) e só aparece quando chamado.
+    + '<img class="opening-still opening-backdrop" src="/media/abertura-final.webp" alt="" aria-hidden="true" decoding="async">'
+    + '<img class="opening-still" src="/media/abertura-final.webp" alt="" aria-hidden="true" decoding="async">'
+    + '<video class="opening" muted playsinline preload="' + (lite ? 'none' : 'auto') + '" src="/media/abertura.mp4" aria-hidden="true"></video></div></main>';
+  const video = app.querySelector('.opening');
+  video.addEventListener('ended', () => video.classList.remove('on'));
+}
+
+// Fundo do telão na identidade do vídeo de abertura: índigo, chão de grade em perspectiva,
+// horizonte em neon (ciano à esquerda, magenta à direita), riscos de luz, pontos e colmeias.
+// Só CSS (style.css, .led-bg): leve, proporcional ao quadro e parado no modo leve.
+const ledBackground = '<div class="led-bg" aria-hidden="true"><div class="bg-glow"></div><div class="bg-dots"></div>'
+  + '<div class="bg-hex bg-hex-a"></div><div class="bg-hex bg-hex-b"></div><div class="bg-streaks bg-streaks-a"></div><div class="bg-streaks bg-streaks-b"></div>'
+  + '<div class="bg-floor"><div class="bg-grid"></div></div><div class="bg-horizon"></div></div>';
+
+// Tela neutra: toca o vídeo uma vez e congela na logo (a imagem final fica por baixo, igual ao último quadro).
+// Ao recarregar a página com a tela neutra já ativa, mostra direto a logo parada.
+let openingKey = -1;
+function syncOpening() {
+  const video = document.querySelector('.opening');
+  if (!video) return;
+  const neutral = !view || view.scene === 'neutral';
+  for (const node of document.querySelectorAll('.opening-still')) node.classList.toggle('on', neutral);
+  if (!neutral) {
+    openingKey = -1;
+    video.classList.remove('on');
+    if (!video.paused) video.pause();
+    return;
+  }
+  const key = view?.neutralAt || 0;
+  if (key === openingKey) return;
+  openingKey = key;
+  const fresh = key && view.serverTime - key < 6000;
+  if (!fresh || lite) return;
+  video.currentTime = 0;
+  video.classList.add('on');
+  video.play().catch(() => video.classList.remove('on'));
+}
+
+// Som do LED: o navegador só libera áudio depois de um clique na página. "Ativar som" faz esse clique.
+let audio;
+let soundOn = false;
+let lastSound = null;
+function soundControl() {
+  return '<button type="button" class="small sound-toggle' + (soundOn ? ' is-on' : '') + '" data-sound-toggle aria-pressed="' + soundOn + '">'
+    + (soundOn ? 'Som ligado' : 'Ativar som') + '</button>';
+}
+async function toggleSound() {
+  soundOn = !soundOn;
+  if (soundOn) {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    await audio.resume().catch(() => {});
+    const fx = await loadFx();
+    fx?.playSound(audio, 'acerto');
+  }
+  for (const node of document.querySelectorAll('[data-sound-toggle]')) node.outerHTML = soundControl();
+  inform(soundOn ? 'Som ligado: os botões do painel tocam aqui.' : 'Som desligado.');
+}
+// Toca o som pedido pelo admin (uma vez; ao abrir a página não repete o último som antigo).
+function syncSound() {
+  const sound = view?.sound;
+  if (lastSound === null) {
+    lastSound = sound?.id ?? '';
+    return;
+  }
+  if (!sound || sound.id === lastSound) return;
+  lastSound = sound.id;
+  if (!soundOn || !audio || view.serverTime - sound.at > 4000) return;
+  loadFx().then(fx => fx?.playSound(audio, sound.name));
 }
 
 // Equipes em cena: as duas equipes com jogadores ou, no X1, as equipes dos sorteados.
@@ -375,9 +445,11 @@ function teamStage(game, teams) {
 }
 
 function ledContent(game) {
-  if (!game) return '<section class="scene single"><div class="intro-brand">' + logo('stage-logo') + '<p>Aguardando a seleção de uma partida.</p></div></section>';
+  // Tela neutra e espera: o último quadro do vídeo de abertura (a logo), com um brilho que pulsa devagar.
+  const still = '<section class="scene single neutral-scene"><img class="neutral-still" src="/media/abertura-final.webp" alt="Quiz na Área" decoding="async"></section>';
+  if (!game) return still;
   const { scene, round } = game;
-  if (scene === 'neutral') return '<section class="scene single">' + logo('stage-logo') + '</section>';
+  if (scene === 'neutral') return still;
   const teams = stageTeams(game);
   if (teams && ['intro', 'question', 'result', 'final'].includes(scene) && (scene !== 'question' || round)) return teamStage(game, teams);
   if (scene === 'intro') {
@@ -449,6 +521,8 @@ function renderLed() {
   }
   stage.innerHTML = ledContent(view);
   updateTimers();
+  syncOpening();
+  syncSound();
   if (changed) {
     const before = shownScores;
     sceneKey = key;
@@ -466,7 +540,8 @@ function playerContent(game) {
   const { me, round, phase } = game;
   if (phase === 'final') return '<section class="card stack"><span class="pill">Resultado final</span><h1>' + esc(game.title) + '</h1>'
     + (me ? '<p>Você fez <strong>' + me.score + ' pontos</strong>.</p>' : '') + scoreList(game.ranking) + '</section>';
-  if (!me && game.mode === 'easy') {
+  // Entrada por nome só no Cada um por si de verdade; na Arena (mesmo numa etapa Cada um por si) o jogador escolhe o perfil.
+  if (!me && game.baseMode === 'easy') {
     return '<form class="card stack auth" id="join">' + logo() + '<span class="pill mx-auto">' + modes.easy + '</span><h1 class="center">' + esc(game.title)
       + '</h1><label>Seu nome<input name="name" required maxlength="80" autocomplete="name"></label><button class="primary">Entrar na partida</button></form>';
   }
@@ -554,6 +629,37 @@ function setGame(id) {
   token = gameId ? localStorage.getItem('quiz-player:' + gameId) || '' : '';
 }
 
+// Jogador: a parte da partida que é igual para todos vem de uma consulta pública que a CDN guarda
+// por 1 s (todos os celulares dividem a mesma execução). A parte pessoal (perfil, pontos, a própria
+// resposta) só é consultada quando a rodada ou a fase muda, ao entrar e a cada 30 s.
+let mine = null;
+let mineKey = '';
+let mineAt = 0;
+async function playerView(force) {
+  const id = encodeURIComponent(gameId);
+  const shared = await api('game/' + id + '/public');
+  delete shared.generatedAt;
+  const key = gameId + ':' + shared.phase + ':' + shared.roundNumber + ':' + (shared.round?.id || '') + ':' + shared.scene;
+  if (token && (force || !mine || key !== mineKey || Date.now() - mineAt > 30000)) {
+    mine = await api('game/' + id + '/player', undefined, token);
+    mineKey = key;
+    mineAt = Date.now();
+  }
+  return mergePlayer(shared, token ? mine : null);
+}
+
+function mergePlayer(shared, own) {
+  const me = own?.id === shared.id ? own.me : null;
+  const { round: open, ...rest } = shared;
+  const merged = { ...rest, me, serverTime: own?.serverTime, round: null };
+  // Na fila de quem responde: a pergunta pública com a resposta deste aparelho.
+  if (me && open && open.eligible?.includes(me.id)) {
+    const { eligible, ...round } = open;
+    merged.round = { ...round, myAnswer: own.round?.id === round.id ? own.round.myAnswer : null };
+  }
+  return merged;
+}
+
 async function refresh(force = false) {
   if (loading || working || loggedOut) return true;
   loading = true;
@@ -568,7 +674,7 @@ async function refresh(force = false) {
       if (gameId !== (data.id || '')) setGame(data.id);
       checkedAt = Date.now();
     }
-    const update = gameId ? await api('game/' + encodeURIComponent(gameId) + '/' + role, undefined, token) : null;
+    const update = gameId ? role === 'led' ? await api('game/' + encodeURIComponent(gameId) + '/led') : await playerView(force) : null;
     if (!working && !loggedOut && startingMutation === mutation && (force || failure || stableKey(update) !== stableKey(view))) {
       if (update?.scene !== view?.scene) page = 0;
       view = update;
@@ -638,6 +744,11 @@ async function playerMove(action, input) {
       localStorage.setItem('quiz-player:' + gameId, token);
     }
     view = result.view || result;
+    // A resposta do servidor já é a visão pessoal completa: vale como a última consulta própria.
+    if (view?.me) {
+      mine = view;
+      mineAt = Date.now();
+    }
     failure = '';
   } catch (error) {
     inform(error.message, true);
@@ -666,6 +777,7 @@ function startAudience() {
       profile.disabled = true;
       playerMove('claim', { player:profile.dataset.profile });
     }
+    if (event.target.closest('[data-sound-toggle]')) toggleSound();
     if (event.target.closest('[data-full]')) {
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
@@ -720,6 +832,6 @@ document.addEventListener('click', event => {
     performanceOpen = false;
   }
 });
-if (mode === 'admin') startAdmin();
+if (mode === 'admin') startAdmin(ledContent);
 else if (mode === 'led' || mode === 'jogador') startAudience();
 else home();

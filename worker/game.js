@@ -236,10 +236,18 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
   }
 }
 
+// Painel de sons (estilo instant buttons): o admin dispara e o LED toca. Vale em qualquer fase.
+export const SOUNDS = ['aplausos', 'tambores', 'acerto', 'erro', 'suspense', 'tictac', 'vitoria', 'buzina', 'badumtss', 'whoosh', 'tempo', 'atencao'];
+
 const setupActions = ['configure', 'importDeck', 'addTeam', 'renameTeam', 'removeTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
 
 export function control(game, body, bank, now, randomInt) {
   const { action } = body;
+  if (action === 'sound') {
+    requireRule(SOUNDS.includes(body.sound), 'Som desconhecido.', 400);
+    game.sound = { id: crypto.randomUUID(), name: body.sound, at: now };
+    return;
+  }
   if (setupActions.includes(action)) {
     operateSetup(game, action, body, bank, randomInt);
     return;
@@ -396,6 +404,9 @@ export function control(game, body, bank, now, randomInt) {
       game.duration = validDuration(body.duration);
       return;
     case 'neutral':
+      // Horário da tela neutra: o LED toca o vídeo de abertura só se acabou de ser pedida
+      // (ao recarregar a página depois, mostra direto a logo parada).
+      if (!game.neutral) game.neutralAt = now;
       game.neutral = true;
       return;
     case 'restore':
@@ -479,14 +490,17 @@ export function snapshot(game, role, token, now) {
   const mode = playMode(game);
   const me = role === 'player' ? game.players.find(person => person.token === token) : null;
   const admin = role === 'admin';
+  // public: a mesma visão para todos os jogadores, sem nada pessoal (pode ficar em cache na CDN).
+  const open = role === 'public';
   const showResult = phase === 'revealed';
   const scene = game.neutral ? 'neutral' : ({ setup: 'neutral', intro: 'intro', draw: 'draw', open: 'question',
     closed: 'question', revealed: 'result', ready: 'standby', final: 'final' })[phase];
-  const showRoster = admin || role === 'led' || (role === 'player' && !me && game.mode !== 'easy');
+  const showRoster = admin || role === 'led' || ((open || (role === 'player' && !me)) && game.mode !== 'easy');
   const roster = (showRoster ? game.players : game.players.filter(person => drawn.includes(person.id))).map(visiblePlayer);
   const view = {
     id, title, mode, baseMode: game.mode, roundNumber, phase, scene, teams, rankedBy, roster, drawn, drawAt,
-    me: me ? visiblePlayer(me) : null, serverTime: now,
+    // Na visão pública (em cache por até 1 s) o horário não serve para acertar o relógio do aparelho.
+    me: me ? visiblePlayer(me) : null, ...(open ? { generatedAt: now } : { serverTime: now }),
     ranking: showResult || phase === 'final' ? ranking(game) : [],
   };
   // Todos por um: equipe da vez e quem responde (na rodada aberta ou a próxima, entre rodadas).
@@ -505,12 +519,18 @@ export function snapshot(game, role, token, now) {
     const best = [...game.players].sort((a, b) => b.score - a.score)[0];
     if (best.score > 0) view.mvp = { id: best.id, name: best.name, team: best.team, score: best.score };
   }
-  const eligible = round && (role === 'led' || admin || (me && round.eligible.includes(me.id)));
+  if (role === 'led' || admin) {
+    view.neutralAt = game.neutralAt || 0;
+    if (game.sound) view.sound = game.sound;
+  }
+  const eligible = round && (role === 'led' || admin || open || (me && round.eligible.includes(me.id)));
   if (eligible) {
     const { prompt, options, correct } = round.question;
     view.round = {
       id: round.id, start: round.start, deadline: round.deadline, prompt, options,
       myAnswer: me ? round.answers[me.id] ?? null : null,
+      // Visão pública: quem pode responder (cada aparelho confere se está na lista).
+      eligible: open ? round.eligible : undefined,
       correct: showResult ? correct : null, outcome: showResult ? round.outcome : undefined,
       // Pontos ganhos por jogador nesta rodada (aparecem depois da liberação do resultado).
       gains: showResult ? (me ? { [me.id]: round.gains?.[me.id] || 0 } : round.gains || {}) : undefined,

@@ -15,6 +15,17 @@ const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}
 const cookieName = role => 'quiz_' + role;
 const passwordKey = { admin: 'QUIZ_ADMIN_PASSWORD', led: 'QUIZ_LED_PASSWORD' };
 
+// Resposta igual para todos (lista pública da partida, partida selecionada): a CDN da Vercel guarda por
+// alguns segundos e responde sozinha aos outros aparelhos. Com 100 celulares consultando a cada segundo,
+// a função roda ~1 vez por segundo em vez de 100. O navegador não guarda (sempre pergunta à CDN).
+function shared(seconds) {
+  return {
+    'Cache-Control': 'public, max-age=0, must-revalidate',
+    'Vercel-CDN-Cache-Control': 'max-age=' + seconds,
+    'CDN-Cache-Control': 'max-age=' + seconds,
+  };
+}
+
 function json(data, status = 200, extra = {}) {
   return Response.json(data, { status, headers: { ...security, 'Cache-Control': 'no-store', ...extra } });
 }
@@ -277,7 +288,7 @@ async function api(request, env, parts) {
     }
     return signIn(request, env, input);
   }
-  if (route === 'current' && method === 'GET') return json({ id: await current(db) });
+  if (route === 'current' && method === 'GET') return json({ id: await current(db) }, 200, shared(2));
   if (route === 'photo' && method === 'GET') {
     const photo = idPattern.test(id) && await db.prepare('SELECT data FROM photos WHERE id = ?').bind(id).first();
     requireRule(photo, 'Foto não encontrada.', 404);
@@ -350,6 +361,10 @@ async function api(request, env, parts) {
   }
   if (route === 'game') {
     const token = request.headers.get('X-Quiz-Player') || '';
+    if (method === 'GET' && action === 'public') {
+      requireRule(idPattern.test(id), 'Partida não encontrada.', 404);
+      return json(snapshot((await requireGame(db, id)).game, 'public', '', Date.now()), 200, shared(1));
+    }
     if (method === 'GET') {
       const role = action === 'led' ? 'led' : 'player';
       if (role === 'led') await protect(request, env, 'led');
@@ -386,6 +401,20 @@ export default {
       };
       if (asset.etag && request.headers.get('if-none-match') === asset.etag) return new Response(null, { status: 304, headers });
       const data = asset.base64 ? Uint8Array.from(atob(asset.data), char => char.charCodeAt(0)) : asset.data;
+      // Vídeo: Safari (iPad/iPhone) só toca se o servidor aceitar pedidos por partes (Range).
+      if (asset.mime.startsWith('video/')) {
+        headers['Accept-Ranges'] = 'bytes';
+        const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');
+        if (range && (range[1] || range[2])) {
+          const size = data.length;
+          const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+          const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+          if (start >= size || start > end) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': 'bytes */' + size } });
+          return new Response(request.method === 'HEAD' ? null : data.slice(start, end + 1), {
+            status: 206, headers: { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + size, 'Content-Length': String(end - start + 1) },
+          });
+        }
+      }
       return new Response(request.method === 'HEAD' ? null : data, { headers });
     } catch (error) {
       if (error instanceof RuleError) return json({ error: error.message }, error.status);

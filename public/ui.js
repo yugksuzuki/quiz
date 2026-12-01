@@ -187,3 +187,27 @@ export function stableKey(value) {
   const { serverTime, ...data } = value;
   return JSON.stringify(data);
 }
+
+// Confirmação no visual do jogo (no lugar do confirm() do navegador). O foco começa em "Cancelar":
+// um Enter sem querer não confirma. Esc ou clicar fora também cancelam.
+// danger: botão de confirmar em vermelho. details: linhas extras (placar, etapa...) em destaque.
+export function ask({ title, body = '', confirm = 'Confirmar', cancel = 'Cancelar', danger = false, details = [] }) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'confirm-dialog';
+    dialog.setAttribute('aria-labelledby', 'confirm-title');
+    dialog.innerHTML = '<form method="dialog" class="stack"><h2 id="confirm-title">' + esc(title) + '</h2>'
+      + (body ? '<p class="muted">' + esc(body) + '</p>' : '')
+      + (details.length ? '<ul class="confirm-details">' + details.map(item => '<li>' + esc(item) + '</li>').join('') + '</ul>' : '')
+      + '<div class="row confirm-actions"><button value="no" autofocus>' + esc(cancel) + '</button>'
+      + '<button value="yes" class="' + (danger ? 'danger-solid' : 'primary') + '">' + esc(confirm) + '</button></div></form>';
+    document.body.append(dialog);
+    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close('no'); });
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'yes');
+      dialog.remove();
+    });
+    dialog.showModal();
+    dialog.querySelector('[value=no]').focus();
+  });
+}

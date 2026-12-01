@@ -33,7 +33,9 @@ const binary = async file => (await readFile(path(file))).toString('base64');
 // Arquivos do site embutidos no servidor (Cloudflare Worker ou função da Vercel).
 // cache "revalidate": muda a cada deploy, o navegador confere a versão (ETag) e recebe 304 se nada mudou.
 // cache "long": fontes, logo e ícone; ficam guardados no aparelho e na CDN.
-export async function buildAssets() {
+// media: vídeo de abertura embutido no servidor (prévia local e Worker). Na Vercel ele vai como arquivo
+// estático da CDN (ver build-vercel.mjs), que já aceita pedidos por partes e não pesa na função.
+export async function buildAssets({ media = true } = {}) {
   const js = 'text/javascript; charset=utf-8';
   const css = 'text/css; charset=utf-8';
   const assets = {
@@ -46,7 +48,9 @@ export async function buildAssets() {
     '/led-bg.js': { mime:js, data:await bundle('public/led-bg.js'), cache:'revalidate' },
     '/logo.webp': { mime:'image/webp', data:await binary('public/logo.webp'), base64:true, cache:'long' },
     '/icon-192.png': { mime:'image/png', data:await binary('public/icon-192.png'), base64:true, cache:'long' },
+    '/media/abertura-final.webp': { mime:'image/webp', data:await binary('public/media/abertura-final.webp'), base64:true, cache:'long' },
   };
+  if (media) assets['/media/abertura.mp4'] = { mime:'video/mp4', data:await binary('public/media/abertura.mp4'), base64:true, cache:'long' };
   for (const [route, source] of Object.entries(fonts)) {
     assets[route] = { mime:'font/woff2', data:await binary('node_modules/' + source), base64:true, cache:'long' };
   }

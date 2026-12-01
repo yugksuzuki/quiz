@@ -449,3 +449,43 @@ test('Arena: etapas em ordem com as regras de cada modo, resultado por etapa e d
   assert.equal(view.mvp.name,'Ana');
   assert.deepEqual(view.ranking.map(team => team.score),[25,20]);
 });
+
+test('Visão pública dos jogadores não traz tokens nem dados pessoais e lista quem pode responder', () => {
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}) => control(game,{ action,...input },[{ ...q,id:'one' }],now,()=>0);
+  run('addPlayer',0,{ name:'Ana' });
+  run('addPlayer',0,{ name:'Bia' });
+  run('start',0);
+  run('release',100);
+  const [ana] = game.players;
+  answer(game,ana.token,{ round:game.round.id,choice:1 },200);
+  const view = snapshot(game,'public','',300);
+  const text = JSON.stringify(view);
+  for (const person of game.players) assert.ok(!text.includes(person.token));
+  assert.equal(view.me,null);
+  assert.equal(view.serverTime,undefined);
+  assert.equal(view.round.myAnswer,null);
+  assert.deepEqual(view.round.eligible,game.players.map(person=>person.id));
+  assert.equal(view.round.correct,null);
+  assert.equal(view.sound,undefined);
+  assert.equal(view.neutralAt,undefined);
+});
+
+test('Sons do painel valem em qualquer fase e a tela neutra guarda quando foi ligada', () => {
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}) => control(game,{ action,...input },[{ ...q,id:'one' }],now,()=>0);
+  run('sound',10,{ sound:'aplausos' });
+  assert.equal(snapshot(game,'led','',20).sound.name,'aplausos');
+  assert.throws(() => run('sound',10,{ sound:'nada' }),/Som desconhecido/);
+  run('addPlayer',0,{ name:'Ana' });
+  run('start',0);
+  run('neutral',500);
+  run('neutral',900);
+  assert.equal(snapshot(game,'led','',1000).neutralAt,500);
+  run('restore',1100);
+  run('neutral',2000);
+  assert.equal(snapshot(game,'admin','',2100).neutralAt,2000);
+  const first = game.sound.id;
+  run('sound',2200,{ sound:'buzina' });
+  assert.notEqual(game.sound.id,first);
+});
