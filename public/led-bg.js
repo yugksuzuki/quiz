@@ -61,9 +61,9 @@ export function startBackground(canvas) {
   new ResizeObserver(resize).observe(canvas);
   resize();
 
-  // Descarga do raio (evento enviado pelas animações): medida pelo relógio real, 0,7 s.
-  let strikeAt = -Infinity;
-  window.addEventListener('quiz:strike', () => { strikeAt = performance.now(); });
+  // Pulso das partículas (evento enviado pelas animações): medido pelo relógio real, 0,7 s.
+  let pulseAt = -Infinity;
+  window.addEventListener('quiz:pulse', () => { pulseAt = performance.now(); });
 
   // Se o aparelho não sustenta ~30 quadros por segundo, reduz as partículas pela metade (até 60).
   let count = capacity;
@@ -79,7 +79,7 @@ export function startBackground(canvas) {
       geometry.setDrawRange(0, count);
       slowFrames = 0;
     }
-    const surgeLevel = Math.max(0, 1 - (now - strikeAt) / 700) ** 2;
+    const surgeLevel = Math.max(0, 1 - (now - pulseAt) / 700) ** 2;
     material.uniforms.surge.value = surgeLevel;
     material.uniforms.drift.value += surgeLevel * delta * 0.5;
     material.uniforms.time.value = (now - start) / 1000;

@@ -310,7 +310,7 @@ function duelStage(game) {
     + reel(pair[0], 'a')
     + '<div class="relative z-[1] grid justify-items-center gap-[1cqw]">' + logo('stage-logo w-[17cqw]! filter-none!')
     + '<p class="m-0 rounded-[1cqw] bg-stage/85 px-[1.2cqw] py-[.3cqw] text-[1.6cqw] text-haze">X1</p><b class="versus font-display text-[7cqw] font-normal leading-none">VS</b></div>'
-    + reel(pair[1], 'b') + '<div class="flash" aria-hidden="true"></div></section>';
+    + reel(pair[1], 'b') + '</section>';
 }
 
 function teamStage(game, teams) {
@@ -441,7 +441,7 @@ function teamStage(game, teams) {
       : '<div></div><div class="stage-core grid justify-items-center gap-[1cqw]">' + brand + label + '</div><div></div>')
     + '</div>'
     + '<div aria-hidden="true"></div>'
-    + side(teams[1], 'b', 1) + '<div class="flash" aria-hidden="true"></div></section>';
+    + side(teams[1], 'b', 1) + '</section>';
 }
 
 function ledContent(game) {

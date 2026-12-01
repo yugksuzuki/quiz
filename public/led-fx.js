@@ -5,30 +5,23 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 // Segue o relógio real: em computador lento a entrada pula quadros, mas nunca fica para trás.
 gsap.ticker.lagSmoothing(0);
 
-// Descarga do raio: avisa o fundo (led-bg.js, se carregado) por evento da página.
-function strike() {
-  window.dispatchEvent(new Event('quiz:strike'));
+// Pulso das partículas: avisa o fundo (led-bg.js, se carregado) por evento da página.
+function pulse() {
+  window.dispatchEvent(new Event('quiz:pulse'));
 }
 
 // Modo leve (aparelho fraco ou internet ruim): sem desfoque, entradas mais curtas.
 const lite = () => document.documentElement.classList.contains('lite');
 
-// Saída da cena anterior: aproxima, desfoca e some, enquanto uma faixa de luz nas cores das
-// equipes varre a tela no ângulo do raio e as partículas descarregam.
+// Saída da cena anterior: aproxima, desfoca e some, enquanto as partículas pulsam.
 export function leaveScene(node) {
   if (reduced.matches || !node.parentElement) {
     node.remove();
     return;
   }
-  const arena = node.parentElement;
-  const wipe = document.createElement('div');
-  wipe.className = 'wipe';
-  wipe.setAttribute('aria-hidden', 'true');
-  arena.append(wipe);
-  strike();
-  gsap.timeline({ onComplete: () => { node.remove(); wipe.remove(); } })
-    .to(node, lite() ? { opacity: 0, duration: 0.3, ease: 'power1.in' } : { scale: 1.06, opacity: 0, filter: 'blur(10px)', duration: 0.45, ease: 'power2.in' }, 0)
-    .fromTo(wipe, { xPercent: -140 }, { xPercent: 140, duration: 0.75, ease: 'power2.inOut' }, 0);
+  pulse();
+  gsap.timeline({ onComplete: () => node.remove() })
+    .to(node, lite() ? { opacity: 0, duration: 0.3, ease: 'power1.in' } : { scale: 1.06, opacity: 0, filter: 'blur(10px)', duration: 0.45, ease: 'power2.in' }, 0);
 }
 
 // Placar: ganho cresce, sobe e acende em verde com "+N" subindo; perda encolhe, desce e
@@ -52,11 +45,10 @@ function scoreChange(timeline, node, from, at) {
 }
 
 // X1: as duas roletas giram com desfoque de movimento, desaceleram e param no sorteado
-// (A primeiro, B meio segundo depois); cada parada dá um clarão, e o "VS" bate no centro.
+// (A primeiro, B meio segundo depois); cada parada dá um pulso nas partículas, e o "VS" bate no centro.
 function spinReels(root, timeline) {
   const reels = [...root.querySelectorAll('.reel[data-fresh="1"]')];
   if (!reels.length) return 0;
-  const flash = root.querySelector('.flash');
   let end = 0;
   reels.forEach((reel, index) => {
     const track = reel.querySelector('.reel-track');
@@ -68,17 +60,14 @@ function spinReels(root, timeline) {
     timeline.fromTo(track, { yPercent: -(items - 1) / items * 100, ...blur },
       { yPercent: 0, ...(lite() ? {} : { filter: 'blur(0px)' }), duration: stop, ease: 'power4.out' }, 0.2);
     timeline.fromTo(reel.querySelector('.reel-window'), { scale: 1 }, { scale: 1.1, duration: 0.12, ease: 'power2.out', yoyo: true, repeat: 1 }, 0.2 + stop - 0.05);
-    timeline.fromTo(flash, { opacity: 0 }, { opacity: 0.35, duration: 0.05, ease: 'none' }, 0.2 + stop);
-    timeline.to(flash, { opacity: 0, duration: 0.5 }, 0.25 + stop);
-    timeline.call(strike, [], 0.2 + stop);
+    timeline.call(pulse, [], 0.2 + stop);
     end = Math.max(end, 0.2 + stop);
   });
   timeline.from(root.querySelector('.versus'), { scale: 3, opacity: 0, duration: 0.6, ease: 'expo.out' }, end + 0.1);
   return end + 0.7;
 }
 
-// Uma entrada orquestrada por troca de cena. Nas cenas com o raio, o momento é a queda:
-// o raio desce de cima a baixo, o telão pisca, a logo pousa no degrau e as partículas descarregam.
+// Uma entrada orquestrada por troca de cena.
 export function enterScene(root, scene, previousScores) {
   if (reduced.matches || !root) return;
   const pick = selector => [...root.querySelectorAll(selector)];
@@ -87,12 +76,9 @@ export function enterScene(root, scene, previousScores) {
   setTimeout(() => timeline.progress(1), scene === 'draw' ? 5500 : 3200);
 
   let start = 0;
-  // Sem o raio: o telão pisca, a logo entra e as partículas descarregam.
-  const flash = root.querySelector('.flash');
-  if (flash) {
-    timeline.fromTo(flash, { opacity: 0 }, { opacity: 0.45, duration: 0.05, ease: 'none' }, 0.1);
-    timeline.to(flash, { opacity: 0, duration: 0.6 }, 0.15);
-    timeline.call(strike, [], 0.1);
+  // A logo entra e as partículas pulsam.
+  if (root.querySelector('.stage-center')) {
+    timeline.call(pulse, [], 0.1);
     timeline.from(root.querySelector('.stage-logo'), { scale: 0.55, opacity: 0, y: -50, duration: 0.8 }, 0.12);
     const caption = root.querySelector('.caption');
     if (caption) timeline.from(caption, { y: 16, opacity: 0, duration: 0.6 }, 0.45);

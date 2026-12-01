@@ -231,7 +231,6 @@ label.check { display:flex; align-items:center; gap:.6rem; font-weight:600; }
 label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(--cyan); }
 .small-note { font-size:.875rem; }
 
-.flash { position:absolute; inset:0; z-index:2; background:#ece7ff; opacity:0; pointer-events:none; }
 .stage-core { position:relative; }
 /* Jogador sem foto: silhueta na cor da equipe */
 .avatar.silhouette { background:#1c2647; padding:0; }
@@ -241,9 +240,6 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 .side-a .silhouette { color:var(--cyan); }
 .side-b .silhouette { color:var(--rose); }
 
-/* Troca de cena: faixa de luz no ângulo do raio, nas cores das equipes */
-.wipe { position:absolute; inset:-10% 0; z-index:4; pointer-events:none; width:55%; margin-left:22%; skew:-22deg 0;
-  background:linear-gradient(90deg,transparent,#48e2fd55 30%,#ece7ffcc 50%,#fb58d355 70%,transparent); mix-blend-mode:screen; }
 
 /* Placar: +N sobe em verde, −N desce em vermelho */
 .team-box { position:relative; }
@@ -276,9 +272,9 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 #net.is-back::after { font-size:.9rem; }
 
 /* Modo leve (aparelho fraco ou internet lenta): mesmo visual, sem os efeitos mais pesados */
-.lite .fx-canvas, .lite .wipe, .lite .bolt-glow { display:none; }
+.lite .fx-canvas { display:none; }
 .lite .stage-logo { filter:none; }
-.lite .animate-pulse, .lite .bolt-glow { animation:none; }
+.lite .animate-pulse { animation:none; }
 .lite .time-up span { animation-name:stamp-lite; }
 @keyframes stamp-lite { 0% { opacity:0; scale:1.8; rotate:-14deg; } 60% { opacity:1; scale:.95; rotate:-5deg; } 100% { opacity:1; scale:1; rotate:-6deg; } }
 .lite .hero-art::before, .lite .arena::before { mask-image:none; opacity:.5; }
@@ -314,7 +310,7 @@ label.check input { width:1.2rem; min-height:0; height:1.2rem; accent-color:var(
 /* Alternativas: linhas mais juntas quando quebram, sem partir palavras no meio, menos espaço interno */
 .option > span { line-height:1.12; text-wrap:balance; }
 .scene .option { padding-block:.7cqw; }
-/* Nome da etapa da Arena sobre o raio: sem card, com sombra escura para ficar legível */
+/* Nome da etapa da Arena: sem card, com sombra escura para ficar legível */
 .stage-label { text-shadow:0 .15cqw .6cqw #000d, 0 0 .2cqw #000; }
 
 /* Jogadores: a grade ocupa toda a área da equipe e a foto cresce até preencher a célula (qualquer número de jogadores).
