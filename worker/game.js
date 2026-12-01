@@ -34,6 +34,12 @@ export function textValue(value, max = 80) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
+// Chave para comparar nomes no cadastro: sem acentos, sem maiúsculas e sem espaços repetidos.
+// "  João  Silva " e "joao silva" são o mesmo jogador.
+export function nameKey(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 export function makeQuestion(input) {
   const prompt = textValue(input.prompt, 180);
   const options = Array.isArray(input.options) ? input.options.map(value => textValue(value, 95)) : [];
@@ -74,8 +80,10 @@ function deckFor(game) {
   return stage ? stage.deck : game.deck;
 }
 
-function player(name, team = '', photo = '') {
-  return { id: crypto.randomUUID(), token: crypto.randomUUID(), name, team, photo, score: 0, claimed: false };
+function player(name, team = '', photo = '', cadastro = '') {
+  const person = { id: crypto.randomUUID(), token: crypto.randomUUID(), name, team, photo, score: 0, claimed: false };
+  if (cadastro) person.cadastro = cadastro;
+  return person;
 }
 
 export function adoptTeams(game, source) {
@@ -210,8 +218,22 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
       if (body.photoId !== undefined) person.photo = body.photoId;
     } else {
       requireRule(game.players.length < (game.mode === 'live' ? 20 : 200), 'Limite de jogadores atingido.');
-      game.players.push(player(name, body.team, body.photoId));
+      game.players.push(player(name, body.team, body.photoId, body.cadastro));
     }
+  }
+  if (action === 'addRegistered') {
+    // Jogadores do cadastro central: nome e foto vêm de lá, a equipe é escolhida nesta partida.
+    requireRule(game.mode !== 'easy', 'No modo Cada um por si, os jogadores entram pelo QR Code.');
+    requireRule(!body.team || game.teams.some(team => team.id === body.team), 'Selecione uma equipe válida.', 400);
+    const people = Array.isArray(body.people) ? body.people : [];
+    requireRule(people.length, 'Selecione pelo menos um jogador do cadastro.', 400);
+    const present = new Set(game.players.map(person => nameKey(person.name)));
+    const fresh = people.filter(person => !present.has(nameKey(person.name)));
+    requireRule(fresh.length, 'Esses jogadores já estão na partida.');
+    requireRule(game.players.length + fresh.length <= (game.mode === 'live' ? 20 : 200), 'Limite de jogadores atingido.');
+    requireRule(game.mode !== 'live' || !body.team || teamSize(game, body.team) + fresh.length <= TEAM_LIMIT,
+      'No Live, cada equipe aceita até ' + TEAM_LIMIT + ' jogadores.');
+    for (const person of fresh) game.players.push(player(person.name, body.team || '', person.photo || '', person.id));
   }
   if (action === 'removePlayer') game.players = game.players.filter(person => person.id !== body.id);
   if (action === 'addCustom') {
@@ -239,7 +261,7 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
 // Painel de sons (estilo instant buttons): o admin dispara e o LED toca. Vale em qualquer fase.
 export const SOUNDS = ['aplausos', 'tambores', 'acerto', 'erro', 'suspense', 'tictac', 'vitoria', 'buzina', 'badumtss', 'whoosh', 'tempo', 'atencao'];
 
-const setupActions = ['configure', 'importDeck', 'addTeam', 'renameTeam', 'removeTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
+const setupActions = ['configure', 'importDeck', 'addRegistered', 'addTeam', 'renameTeam', 'removeTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
 
 export function control(game, body, bank, now, randomInt) {
   const { action } = body;

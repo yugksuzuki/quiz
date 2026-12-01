@@ -30,6 +30,11 @@ export function timeUp(className = '') {
   return '<div class="time-up ' + className + '" role="status"><span>' + icon('clock') + 'Tempo esgotado</span></div>';
 }
 
+// Mesma regra do servidor para comparar nomes: sem acento, sem maiúscula, sem espaços repetidos.
+export function nameKey(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
 export function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 }

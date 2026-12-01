@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { readdirSync } from 'node:fs';
 import { before, after, test } from 'node:test';
 import { Miniflare } from 'miniflare';
-import { newGame, control, answer, snapshot, adoptTeams, deckPool } from '../worker/game.js';
+import { newGame, control, answer, snapshot, adoptTeams, deckPool, nameKey } from '../worker/game.js';
 
 let worker;
 let admin;
@@ -488,4 +488,62 @@ test('Sons do painel valem em qualquer fase e a tela neutra guarda quando foi li
   const first = game.sound.id;
   run('sound',2200,{ sound:'buzina' });
   assert.notEqual(game.sound.id,first);
+});
+
+const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
+test('Cadastro central: nome sem acento ou maiúscula conta como repetido, foto fica guardada e a equipe é por partida', async () => {
+  assert.equal(nameKey('  João   DA Silva '),'joao da silva');
+  // Jogadores digitados em partidas de outros testes já entraram no cadastro sozinhos.
+  const base = (await adminGet()).cadastro.length;
+  const first = await adminPost('cadastro',{ name:'João da Silva',photo:jpeg });
+  assert.equal(first.cadastro.length,base + 1);
+  const saved = first.cadastro.find(item => item.name === 'João da Silva');
+  assert.ok(saved.photo);
+  // Mesmo nome com outra grafia: o servidor recusa e diz quem já existe.
+  const dup = await call('admin/cadastro',post({ name:'  joao DA silva' },admin),409);
+  assert.match(dup.error,/João da Silva/);
+  await adminPost('cadastro',{ name:'Maria Souza' });
+  assert.equal((await adminGet()).cadastro.length,base + 2);
+  // Renomear para um nome já usado também é recusado.
+  const maria = (await adminGet()).cadastro.find(item => item.name === 'Maria Souza');
+  await call('admin/cadastro',post({ update:maria.id,name:'JOAO da silva' },admin),409);
+  // A foto continua a mesma ao renomear sem mandar foto.
+  const renamed = await adminPost('cadastro',{ update:saved.id,name:'João Silva' });
+  assert.equal(renamed.cadastro.find(item => item.id === saved.id).photo,saved.photo);
+
+  // Duas partidas: o mesmo jogador entra em equipes diferentes.
+  const make = async title => {
+    const { id } = await adminPost('games',{ mode:'live',title });
+    await op(id,'addTeam',{ name:'A' });
+    const state = await op(id,'addTeam',{ name:'B' });
+    return { id,teams:state.teams };
+  };
+  const one = await make('Partida 1');
+  const two = await make('Partida 2');
+  const ids = (await adminGet()).cadastro.filter(item => ['João Silva','Maria Souza'].includes(item.name)).map(item => item.id);
+  const a = await op(one.id,'addRegistered',{ ids,team:one.teams[0].id });
+  assert.equal(a.roster.length,2);
+  assert.equal(a.roster.find(person => person.name === 'João Silva').photo,saved.photo);
+  const b = await op(two.id,'addRegistered',{ ids:[saved.id],team:two.teams[1].id });
+  assert.equal(b.roster[0].team,two.teams[1].id);
+  // Quem já está na partida não entra duas vezes.
+  await call('admin/' + one.id,post({ action:'addRegistered',ids:[saved.id],team:one.teams[0].id },admin),409);
+
+  // Jogador digitado na partida: reaproveita o do cadastro (com a foto) ou cria um novo.
+  const typed = await op(two.id,'addPlayer',{ name:'maria souza',team:two.teams[0].id });
+  assert.equal(typed.roster.length,2);
+  // Sempre vale o nome oficial do cadastro, não a grafia digitada.
+  assert.ok(typed.roster.some(person => person.name === 'Maria Souza'));
+  const novo = await op(two.id,'addPlayer',{ name:'Pedro Novo',team:two.teams[0].id,photo:jpeg });
+  const pedro = novo.roster.find(person => person.name === 'Pedro Novo');
+  assert.ok(pedro.photo);
+  const after = (await adminGet()).cadastro;
+  assert.equal(after.length,base + 3);
+  assert.equal(after.find(item => item.name === 'Pedro Novo').photo,pedro.photo);
+
+  // Remover do cadastro não apaga o jogador das partidas já criadas.
+  await adminPost('cadastro',{ remove:saved.id });
+  assert.equal((await adminGet()).cadastro.length,base + 2);
+  assert.ok((await adminGet(one.id)).roster.some(person => person.name === 'João Silva'));
 });

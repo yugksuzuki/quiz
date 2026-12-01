@@ -457,3 +457,14 @@ button.danger-solid:hover:not(:disabled) { background:#ef4a6d; border-color:#ef4
 /* ===== Admin: consumo estimado ===== */
 .usage { margin:0; }
 .usage b { font-size:1.6rem; color:var(--cyan); }
+
+/* ===== Cadastro central de jogadores ===== */
+.dup-warning { margin:0; padding:.55rem .8rem; border-radius:10px; border:1px solid #ffb84d88; background:#3a2a0a66; color:#ffd58a; font-size:.92rem; }
+.pick-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:.5rem; max-height:320px; overflow:auto; padding:.2rem; }
+.pick { display:flex; align-items:center; gap:.6rem; padding:.45rem .6rem; border:1px solid var(--line); border-radius:10px; background:#0d1424; cursor:pointer; }
+.pick:has(input:checked) { border-color:var(--cyan); background:#0b2a3d; }
+.pick.is-taken { opacity:.5; cursor:default; }
+.pick input { width:1.1rem; height:1.1rem; min-height:0; accent-color:var(--cyan); flex:none; }
+.pick .avatar { width:36px; height:36px; font-size:.8rem; }
+.pick span { display:grid; line-height:1.2; min-width:0; }
+.pick strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

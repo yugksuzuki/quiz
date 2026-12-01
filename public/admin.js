@@ -1,4 +1,4 @@
-import { app, api, esc, inform, logo, topbar, loginPage, modes, phases, scenes, avatar, teamName, address, timer, updateTimers, options, scoreList, timeText, qr, stableKey, stageModes, ask } from './ui.js';
+import { app, api, esc, inform, logo, topbar, loginPage, modes, phases, scenes, avatar, teamName, address, timer, updateTimers, options, scoreList, timeText, qr, stableKey, stageModes, ask, nameKey } from './ui.js';
 
 let metadata;
 let game;
@@ -12,6 +12,9 @@ let mutation = 0;
 let poller;
 // Desenho do LED (vem de app.js) para a miniatura "No LED agora".
 let ledPreview = () => '';
+// Cadastro central de jogadores (nome e foto guardados; a equipe é de cada partida).
+let cadastroSearch = '';
+let editingCadastro = '';
 
 const query = () => new URLSearchParams(location.search).get('partida') || '';
 const encode = encodeURIComponent;
@@ -77,6 +80,47 @@ function questionBank() {
     + (filtered.length > shown.length ? '<div>' + button('Mostrar mais 40', 'bankMore', 'small') + '</div>' : '') + '</section></div>';
 }
 
+const cadastro = () => metadata.cadastro || [];
+const cadastroMatch = (name, except = '') => {
+  const key = nameKey(name);
+  return key ? cadastro().find(item => item.id !== except && nameKey(item.name) === key) : undefined;
+};
+
+// Cadastro central: cada jogador é cadastrado uma vez (nome e foto ficam guardados) e entra em qualquer partida.
+function cadastroPanel() {
+  const person = cadastro().find(item => item.id === editingCadastro);
+  const term = nameKey(cadastroSearch);
+  const shown = cadastro().filter(item => !term || nameKey(item.name).includes(term));
+  const list = shown.map(item => '<li class="list-item">' + avatar(item) + '<div class="seg"><strong>' + esc(item.name) + '</strong><span class="muted">'
+    + (item.photo ? 'Com foto' : 'Sem foto') + '</span></div>' + button('Editar', 'cadastroEdit', 'small', item.id)
+    + button('Remover', 'cadastroRemove', 'small danger', item.id) + '</li>').join('');
+  return '<section class="card stack"><div><h2>Jogadores cadastrados</h2><p class="muted">Cadastre cada jogador uma vez. Nome e foto ficam guardados e você escolhe quem joga ao montar cada partida, com a equipe daquele dia.</p></div>'
+    + '<form class="stack" data-form="cadastro"><div class="fields"><label>Nome<input name="name" required maxlength="80" autocomplete="off" data-dup-check="' + esc(person?.id) + '" value="' + esc(person?.name) + '"></label>'
+    + '<label>Foto' + (person ? ' (deixe vazio para manter)' : ' opcional') + '<input type="file" name="photo" accept="image/*"></label></div>'
+    + '<p class="dup-warning" data-dup hidden role="alert"></p>'
+    + (person && person.photo ? '<label class="check"><input type="checkbox" name="noPhoto"> Remover a foto atual</label>' : '')
+    + '<div class="row">' + button(person ? 'Salvar jogador' : 'Cadastrar jogador', 'submit', 'primary') + (person ? button('Cancelar', 'cadastroCancel') : '') + '</div></form><hr class="rule">'
+    + '<div class="row between"><label class="grow">Buscar<input name="cadastroSearch" type="search" value="' + esc(cadastroSearch) + '" placeholder="Parte do nome"></label>'
+    + '<span class="pill">' + cadastro().length + ' cadastrado' + (cadastro().length === 1 ? '' : 's') + '</span></div>'
+    + (list ? '<ul class="list">' + list + '</ul>' : '<p class="muted">' + (cadastro().length ? 'Nenhum nome encontrado.' : 'Nenhum jogador cadastrado ainda.') + '</p>') + '</section>';
+}
+
+// Na preparação da partida: escolher jogadores do cadastro e definir a equipe de hoje.
+function cadastroPicker() {
+  if (!cadastro().length) return '<p class="muted small-note">Nenhum jogador cadastrado ainda. Cadastre na aba "Jogadores cadastrados" ou digite abaixo: quem for digitado entra no cadastro sozinho.</p>';
+  const inGame = new Set(game.roster.map(person => nameKey(person.name)));
+  const term = nameKey(cadastroSearch);
+  const items = cadastro().filter(item => !term || nameKey(item.name).includes(term)).map(item => {
+    const taken = inGame.has(nameKey(item.name));
+    return '<label class="pick' + (taken ? ' is-taken' : '') + '"><input type="checkbox" name="ids" value="' + esc(item.id) + '"' + (taken ? ' disabled' : '') + '>'
+      + avatar(item) + '<span><strong>' + esc(item.name) + '</strong>' + (taken ? '<small class="muted">Já está na partida</small>' : '') + '</span></label>';
+  }).join('');
+  return '<form class="stack" data-form="addRegistered"><label>Buscar no cadastro<input name="cadastroSearch" type="search" value="' + esc(cadastroSearch) + '" placeholder="Parte do nome"></label>'
+    + '<div class="pick-list">' + (items || '<p class="muted">Nenhum nome encontrado.</p>') + '</div>'
+    + '<div class="fields"><label>Equipe de hoje<select name="team">' + teamOptions('') + '</select></label></div>'
+    + '<div>' + button('Adicionar selecionados', 'submit', 'primary') + '</div></form><hr class="rule">';
+}
+
 function dashboard() {
   const games = metadata.games.map(item => '<a class="card game-card" href="/admin?partida=' + item.id + '"><span class="pill">'
     + modes[item.mode] + '</span><h3>' + esc(item.title) + '</h3><span class="muted">' + phases[item.phase] + (metadata.current === item.id ? ', selecionada para os jogadores' : '') + '</span></a>').join('');
@@ -86,7 +130,7 @@ function dashboard() {
     + Object.entries(modes).map(([id,label]) => '<option value="' + id + '">' + label + '</option>').join('')
     + '</select></label></div><div>' + button('Criar partida', 'submit', 'primary') + '</div></form></section>'
     + '<section class="stack"><h2>Partidas salvas</h2>' + (games ? '<div class="game-list">' + games + '</div>' : '<p class="muted">Crie a primeira partida para começar.</p>') + '</section></div>'
-    + questionBank() + '</div>';
+    + '<div class="stack">' + cadastroPanel() + questionBank() + '</div></div>';
 }
 
 function setupConfig() {
@@ -124,8 +168,10 @@ function rosterEditor() {
       + '</strong><span class="muted">' + game.roster.filter(person => person.team === team.id).length + ' jogador(es)</span></div>'
       + button('Renomear', 'renameTeam', 'small', team.id) + button('Remover', 'removeTeam', 'small danger', team.id) + '</li>').join('') + '</ul>' : '') + '</section>'
     + '<section class="card stack"><div class="row between"><h2>Jogadores</h2><span class="pill">' + game.roster.length + (game.baseMode === 'live' ? ' / 20' : '') + '</span></div>'
-    + '<form class="stack" data-form="' + (person ? 'editPlayer' : 'addPlayer') + '"><div class="fields"><label>Nome<input name="name" required maxlength="80" value="' + esc(person?.name) + '"></label>'
+    + (person ? '' : '<h3>Adicionar do cadastro</h3>' + cadastroPicker() + '<h3>Novo jogador</h3>')
+    + '<form class="stack" data-form="' + (person ? 'editPlayer' : 'addPlayer') + '"><div class="fields"><label>Nome<input name="name" required maxlength="80" autocomplete="off" data-dup-check="' + (person ? '' : 'game') + '" value="' + esc(person?.name) + '"></label>'
     + '<label>Equipe<select name="team">' + teamOptions(person?.team) + '</select></label><label class="span">Foto opcional<input type="file" name="photo" accept="image/*"></label></div>'
+    + (person ? '' : '<p class="dup-warning" data-dup hidden role="alert"></p>')
     + '<div class="row">' + button(person ? 'Salvar jogador' : 'Adicionar jogador', 'submit') + (person ? button('Cancelar', 'cancelEdit') : '') + '</div></form>';
   const list = game.roster.map(person => '<li class="list-item">' + avatar(person) + '<div class="seg"><strong>' + esc(person.name)
     + '</strong><span class="muted">' + esc(teamName(game, person.team) || 'Sem equipe') + '</span></div>' + button('Editar', 'edit', 'small', person.id)
@@ -299,8 +345,9 @@ function render() {
         + '<div class="tabs" role="tablist" aria-label="Área administrativa">'
         + (game.phase === 'setup' ? '<button role="tab" data-action="setup" aria-selected="' + (tab === 'setup') + '">Preparação</button>' : '')
         + '<button role="tab" data-action="live" aria-selected="' + (tab === 'live') + '">Controle ao vivo</button>'
+        + '<button role="tab" data-action="cadastroTab" aria-selected="' + (tab === 'cadastroTab') + '">Jogadores cadastrados</button>'
         + '<button role="tab" data-action="bankTab" aria-selected="' + (tab === 'bankTab') + '">Banco de perguntas</button></div>'
-        + '<div class="dashboard">' + (tab === 'setup' ? setupMain() : tab === 'bankTab' ? questionBank() : liveMain()) + linksCard() + '</div>'
+        + '<div class="dashboard">' + (tab === 'setup' ? setupMain() : tab === 'bankTab' ? questionBank() : tab === 'cadastroTab' ? cadastroPanel() : liveMain()) + linksCard() + '</div>'
       : dashboard()) + '</main>';
   updateTimers();
 }
@@ -419,6 +466,23 @@ async function handleForm(event) {
       location.assign('/admin?partida=' + result.id);
       return;
     }
+    if (action === 'cadastro') {
+      const name = String(input.name || '').trim();
+      const clash = cadastroMatch(name, editingCadastro);
+      if (clash) {
+        inform('Já existe um jogador cadastrado com o nome "' + clash.name + '".', true);
+        return;
+      }
+      const photo = await photoData(input.photo);
+      const body = editingCadastro
+        ? { update:editingCadastro, name, ...(input.noPhoto ? { photo:'' } : photo !== undefined ? { photo } : {}) }
+        : { name, photo };
+      Object.assign(metadata, await api('admin/cadastro', body));
+      inform(editingCadastro ? 'Jogador atualizado.' : 'Jogador cadastrado.');
+      editingCadastro = '';
+      render();
+      return;
+    }
     if (action === 'bank') {
       const result = await api('admin/questions', { ...inputQuestion(data), deck:input.deck || '' });
       Object.assign(metadata, { questions:result.questions, decks:result.decks });
@@ -434,8 +498,16 @@ async function handleForm(event) {
       if (action === 'addPlayer' || action === 'editPlayer') {
         payload = { name:input.name, team:input.team, photo:await photoData(input.photo), id:editing };
       }
+      if (action === 'addRegistered') payload = { ids:data.getAll('ids'), team:input.team };
+      if (action === 'addPlayer') {
+        // Conferência dupla: se o nome já está no cadastro, avisa antes de seguir (o servidor reaproveita o cadastro e a foto salva).
+        const clash = cadastroMatch(input.name);
+        if (clash && !await ask({ title:'Este jogador já está cadastrado', body:'"' + clash.name + '" já existe no cadastro' + (clash.photo ? ', com foto salva' : '') + '. Usar o cadastro existente em vez de criar outro?', confirm:'Usar o cadastro' })) return;
+      }
       if (action === 'import' && game.roster.length && !await ask({ title:'Substituir os jogadores?', body:'Os jogadores e equipes desta partida serão trocados pelos da partida escolhida.', confirm:'Substituir', danger:true })) return;
       if (!await send(action, payload)) return;
+      // Jogador digitado na partida entra no cadastro sozinho: atualiza a lista.
+      if (['addPlayer', 'addRegistered'].includes(action)) metadata = await api('admin');
     }
     editing = '';
     render();
@@ -443,6 +515,7 @@ async function handleForm(event) {
     else if (action === 'importDeck') inform('Perguntas adicionadas do deck.');
     else if (action === 'deck') inform('Deck criado.');
     else if (action === 'setDuration') inform('Tempo salvo: ' + game.duration + ' segundos a partir da próxima pergunta.');
+    else if (action === 'addRegistered') inform('Jogadores adicionados à partida.');
     else if (['configure','bank','addTeam','addPlayer','editPlayer','addCustom'].includes(action)) inform('Alterações salvas.');
   } catch (error) {
     inform(error.message, true);
@@ -487,6 +560,7 @@ async function confirmAction(action, value) {
     removeCustom: ['Excluir esta pergunta?', 'Ela sai das perguntas desta partida.', 'Excluir', true],
     resetPlayer: ['Liberar este perfil?', 'O aparelho atual perde o acesso e o perfil pode ser escolhido em outro dispositivo.', 'Liberar perfil', false],
     deleteDeck: ['Excluir o deck "' + deckName(value) + '"?', 'O deck e todas as perguntas dele serão excluídos. Isso não pode ser desfeito.', 'Excluir deck', true],
+    cadastroRemove: ['Remover do cadastro?', 'O jogador e a foto saem do cadastro. As partidas que já usam esse jogador não mudam.', 'Remover', true],
     removeTeam: ['Remover a equipe?', 'Os jogadores dela ficam sem equipe.', 'Remover', true],
     close: ['Fechar as respostas agora?', 'Quem ainda não respondeu fica sem pontos nesta rodada.', 'Fechar respostas', false],
   }[action];
@@ -545,9 +619,15 @@ async function handleClick(event) {
     render();
     return;
   }
-  if (['setup','live','bankTab'].includes(action)) {
+  if (['setup','live','bankTab','cadastroTab'].includes(action)) {
     tab = action;
     render();
+    return;
+  }
+  if (action === 'cadastroEdit' || action === 'cadastroCancel') {
+    editingCadastro = action === 'cadastroEdit' ? value : '';
+    render();
+    if (editingCadastro) app.querySelector('[data-form=cadastro] input[name=name]').focus();
     return;
   }
   if (action === 'edit' || action === 'cancelEdit') {
@@ -584,6 +664,9 @@ async function handleClick(event) {
     }
     if (action === 'deleteBank') {
       Object.assign(metadata, await api('admin/questions', { remove:value }));
+    } else if (action === 'cadastroRemove') {
+      Object.assign(metadata, await api('admin/cadastro', { remove:value }));
+      if (editingCadastro === value) editingCadastro = '';
     } else if (action === 'deleteDeck') {
       Object.assign(metadata, await api('admin/decks', { remove:value }));
       if (bankDeck === value) bankDeck = 'all';
@@ -620,16 +703,31 @@ export function startAdmin(renderLed) {
       selectedPair = [form.elements.teamA.value,form.elements.teamB.value];
     }
   });
-  // Busca no banco: filtra enquanto digita, sem perder o foco do campo.
+  // Busca no banco e no cadastro: filtra enquanto digita, sem perder o foco do campo.
   app.addEventListener('input', event => {
-    if (event.target.name !== 'bankSearch') return;
-    bankSearch = event.target.value;
-    bankLimit = 40;
-    const caret = event.target.selectionStart;
+    const field = event.target;
+    // Aviso de nome repetido enquanto digita (cadastro e jogador novo na partida).
+    if (field.dataset.dupCheck !== undefined) {
+      const warning = field.form.querySelector('[data-dup]');
+      const clash = cadastroMatch(field.value, field.dataset.dupCheck === 'game' ? '' : field.dataset.dupCheck);
+      warning.hidden = !clash;
+      warning.textContent = clash ? 'Já existe "' + clash.name + '" no cadastro' + (field.dataset.dupCheck === 'game' ? '. Ao adicionar, o cadastro existente (com a foto salva) será usado.' : '. Use outro nome ou edite o jogador existente.') : '';
+      return;
+    }
+    if (!['bankSearch', 'cadastroSearch'].includes(field.name)) return;
+    if (field.name === 'bankSearch') {
+      bankSearch = field.value;
+      bankLimit = 40;
+    } else {
+      cadastroSearch = field.value;
+    }
+    const caret = field.selectionStart;
+    const checked = [...app.querySelectorAll('[name=ids]:checked')].map(box => box.value);
     render();
-    const field = app.querySelector('[name=bankSearch]');
-    field?.focus();
-    field?.setSelectionRange(caret, caret);
+    for (const box of app.querySelectorAll('[name=ids]')) box.checked = checked.includes(box.value);
+    const again = app.querySelector('[name=' + field.name + ']');
+    again?.focus();
+    again?.setSelectionRange(caret, caret);
   });
   load();
 }

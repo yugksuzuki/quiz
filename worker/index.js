@@ -1,7 +1,7 @@
 import { ASSETS } from './assets.generated.js';
 import biblical from './decks/perguntas-biblicas.json' with { type: 'json' };
 import {
-  RuleError, requireRule, textValue, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
+  RuleError, requireRule, textValue, nameKey, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
   resetPlayer, answer, snapshot,
 } from './game.js';
 
@@ -254,6 +254,28 @@ async function selectGame(db, id) {
   await db.prepare('INSERT INTO lobby (singleton, game_id) VALUES (1, ?) ON CONFLICT(singleton) DO UPDATE SET game_id = excluded.game_id').bind(id).run();
 }
 
+// Cadastro central de jogadores: nome e foto guardados para sempre; a equipe é escolhida em cada partida.
+const CADASTRO_LIMIT = 1000;
+
+async function listCadastro(db) {
+  const { results } = await db.prepare('SELECT id, name, photo FROM cadastro ORDER BY key').all();
+  return results;
+}
+
+async function registerPlayer(db, name, photoData, now) {
+  const clean = textValue(name);
+  const key = nameKey(clean);
+  requireRule(clean && key, 'Informe o nome do jogador.', 400);
+  const found = await db.prepare('SELECT id, name FROM cadastro WHERE key = ?').bind(key).first();
+  requireRule(!found, 'Já existe um jogador cadastrado com o nome "' + found?.name + '".', 409);
+  const total = await db.prepare('SELECT COUNT(*) AS total FROM cadastro').first();
+  requireRule(total.total < CADASTRO_LIMIT, 'O cadastro chegou ao limite de ' + CADASTRO_LIMIT + ' jogadores.');
+  const photo = photoData ? await savePhoto(db, photoData) : '';
+  const id = crypto.randomUUID();
+  await db.prepare('INSERT INTO cadastro (id, name, key, photo, created) VALUES (?, ?, ?, ?, ?)').bind(id, clean, key, photo, now).run();
+  return id;
+}
+
 async function savePhoto(db, data) {
   if (data === '') return '';
   requireRule(typeof data === 'string' && data.length <= 135_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(data),
@@ -300,7 +322,28 @@ async function api(request, env, parts) {
     await protect(request, env, 'admin');
     if (!id && method === 'GET') {
       const questions = await bank(db);
-      return json({ games: await listGames(db), questions, decks: await listDecks(db), current: await current(db) });
+      return json({ games: await listGames(db), questions, decks: await listDecks(db), current: await current(db), cadastro: await listCadastro(db) });
+    }
+    if (id === 'cadastro' && method === 'POST') {
+      const input = await body(request, 200_000);
+      if (input.remove) {
+        // Só tira do cadastro; as partidas que já usam o jogador continuam com a cópia deles.
+        await db.prepare('DELETE FROM cadastro WHERE id = ?').bind(String(input.remove)).run();
+      } else if (input.update) {
+        const row = await db.prepare('SELECT id, name, photo FROM cadastro WHERE id = ?').bind(String(input.update)).first();
+        requireRule(row, 'Jogador não encontrado no cadastro.', 404);
+        const clean = textValue(input.name);
+        const key = nameKey(clean);
+        requireRule(clean && key, 'Informe o nome do jogador.', 400);
+        const other = await db.prepare('SELECT name FROM cadastro WHERE key = ? AND id <> ?').bind(key, row.id).first();
+        requireRule(!other, 'Já existe um jogador cadastrado com o nome "' + other?.name + '".', 409);
+        // photo: indefinida = mantém; texto vazio = remove; imagem = substitui.
+        const photo = input.photo === undefined ? row.photo : await savePhoto(db, input.photo);
+        await db.prepare('UPDATE cadastro SET name = ?, key = ?, photo = ? WHERE id = ?').bind(clean, key, photo, row.id).run();
+      } else {
+        await registerPlayer(db, input.name, input.photo, now);
+      }
+      return json({ cadastro: await listCadastro(db) });
     }
     if (id === 'decks' && method === 'POST') {
       const input = await body(request);
@@ -347,8 +390,33 @@ async function api(request, env, parts) {
       }
       const source = input.action === 'import' ? (await requireGame(db, input.source)).game : null;
       const questions = ['start', 'release', 'importDeck'].includes(input.action) ? await bank(db) : [];
-      if (['addPlayer', 'editPlayer'].includes(input.action) && input.photo !== undefined) {
+      if (input.action === 'addPlayer') {
+        // Jogador digitado na partida entra no cadastro central (ou reaproveita o que já existe, com a foto salva).
+        const name = textValue(input.name);
+        const found = nameKey(name) && await db.prepare('SELECT id, name, photo FROM cadastro WHERE key = ?').bind(nameKey(name)).first();
+        const given = typeof input.photo === 'string' && input.photo !== '';
+        if (found) {
+          input.cadastro = found.id;
+          input.name = found.name;
+          input.photoId = given ? await savePhoto(db, input.photo) : found.photo;
+          if (given && !found.photo) await db.prepare('UPDATE cadastro SET photo = ? WHERE id = ?').bind(input.photoId, found.id).run();
+        } else if (name) {
+          input.cadastro = await registerPlayer(db, name, given ? input.photo : '', now);
+          input.photoId = given ? (await db.prepare('SELECT photo FROM cadastro WHERE id = ?').bind(input.cadastro).first()).photo : '';
+        }
+      } else if (input.action === 'editPlayer' && input.photo !== undefined) {
         input.photoId = await savePhoto(db, input.photo);
+      }
+      if (input.action === 'addRegistered') {
+        const ids = Array.isArray(input.ids) ? input.ids.map(String).slice(0, 200) : [];
+        requireRule(ids.length, 'Selecione pelo menos um jogador do cadastro.', 400);
+        const rows = [];
+        for (let start = 0; start < ids.length; start += 50) {
+          const chunk = ids.slice(start, start + 50);
+          const { results } = await db.prepare('SELECT id, name, photo FROM cadastro WHERE id IN (' + chunk.map(() => '?').join(',') + ')').bind(...chunk).all();
+          rows.push(...results);
+        }
+        input.people = rows;
       }
       const { game } = await updateGame(db, id, currentGame => {
         if (source) return adoptTeams(currentGame, source);

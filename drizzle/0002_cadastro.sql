@@ -1,0 +1,7 @@
+CREATE TABLE cadastro (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  key TEXT NOT NULL UNIQUE,
+  photo TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL
+);
