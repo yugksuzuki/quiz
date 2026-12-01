@@ -712,6 +712,8 @@ async function refresh(force = false) {
 function nextDelay() {
   if (document.hidden) return lite ? 10000 : 5000;
   if (misses) return Math.min(8000, 1000 * 2 ** Math.min(misses, 3));
+  // O telão é um único aparelho: consulta a cada 1 s sempre, para reagir na hora ao "Iniciar quiz" do admin.
+  if (role === 'led') return 1000;
   return !view || ['setup', 'final'].includes(view.phase) ? 3000 : 1000;
 }
 
