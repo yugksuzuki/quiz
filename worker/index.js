@@ -389,7 +389,7 @@ async function api(request, env, parts) {
         return json({ current: id });
       }
       const source = input.action === 'import' ? (await requireGame(db, input.source)).game : null;
-      const questions = ['start', 'release', 'importDeck'].includes(input.action) ? await bank(db) : [];
+      const questions = ['start', 'release', 'importDeck', 'setSelection'].includes(input.action) ? await bank(db) : [];
       if (input.action === 'addPlayer') {
         // Jogador digitado na partida entra no cadastro central (ou reaproveita o que já existe, com a foto salva).
         const name = textValue(input.name);

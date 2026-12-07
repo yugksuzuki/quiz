@@ -57,6 +57,8 @@ export function newGame(input, now) {
     id: crypto.randomUUID(), title: textValue(input.title) || MODES[mode], mode, created: now,
     phase: 'setup', neutral: false, round: null, roundNumber: 0,
     duration: 20, count: 0, rankedBy: TEAM_MODES.has(mode) ? 'teams' : 'players',
+    // Ranking oculto ao público até o administrador mostrar; manual = perguntas escolhidas a dedo (game.custom).
+    rankingVisible: false, manual: false,
     teams: [], players: [], custom: [], used: [], cycles: {}, pair: [], drawn: [],
     // Todos por um: vez de cada equipe e rodízio de quem responde dentro dela.
     turn: 0, captains: {},
@@ -119,6 +121,15 @@ export function deckPool(game, bank) {
   return deck ? bank.filter(question => question.deck === deck) : bank;
 }
 
+// Seleção manual de perguntas: modo Customizado sempre usa a lista da partida; nos demais, quando "manual" está ligado.
+export const usesSelection = game => game.mode === 'custom' || game.manual === true;
+
+// Quantidade de perguntas que a partida deve ter na seleção (Arena: soma das rodadas das etapas).
+export function plannedCount(game) {
+  if (!usesSelection(game)) return null;
+  return game.mode === 'arena' ? (game.stages || []).reduce((sum, stage) => sum + stage.rounds, 0) : game.count;
+}
+
 function validDuration(value) {
   requireRule(Number.isInteger(value) && value >= 1 && value <= 300, 'Escolha um tempo de 1 a 300 segundos.', 400);
   return value;
@@ -177,7 +188,12 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
     }
     // Tempo por pergunta ajustável em todos os modos (padrão 20 s). Internet ruim pede 25 a 30 s.
     if (body.duration !== undefined) game.duration = validDuration(body.duration);
-    if (game.mode === 'custom') {
+    if (body.manual !== undefined && game.mode !== 'custom') {
+      requireRule(typeof body.manual === 'boolean', 'Valor inválido.', 400);
+      game.manual = body.manual;
+    }
+    // Quantidade de perguntas: no Customizado e sempre que a seleção manual estiver ligada (Arena soma as rodadas).
+    if (game.mode === 'custom' || (usesSelection(game) && game.mode !== 'arena' && body.count !== undefined)) {
       requireRule(Number.isInteger(body.count) && body.count >= 1 && body.count <= 200, 'Escolha entre 1 e 200 perguntas.', 400);
       game.count = body.count;
     }
@@ -237,13 +253,33 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
   }
   if (action === 'removePlayer') game.players = game.players.filter(person => person.id !== body.id);
   if (action === 'addCustom') {
-    requireRule(game.mode === 'custom' && game.custom.length < 200, 'Use o banco de perguntas ou revise o limite.');
+    requireRule(usesSelection(game) && game.custom.length < 200, 'Use o banco de perguntas ou revise o limite.');
     game.custom.push(makeQuestion(body));
   }
   if (action === 'removeCustom') game.custom = game.custom.filter(question => question.id !== body.id);
+  if (action === 'setSelection') {
+    // Perguntas escolhidas pelo administrador, na ordem exata. Cada id é de uma pergunta já na partida
+    // (digitada à mão) ou do banco; os dados são copiados, então o banco nunca é alterado.
+    requireRule(usesSelection(game), 'Ligue a escolha manual de perguntas antes de montar a lista.');
+    const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+    requireRule(new Set(ids).size === ids.length, 'Há perguntas repetidas na seleção.', 400);
+    requireRule(ids.length <= 200, 'A seleção aceita no máximo 200 perguntas.', 400);
+    const limit = plannedCount(game);
+    requireRule(!limit || ids.length <= limit, 'A partida tem ' + limit + ' pergunta' + (limit === 1 ? '' : 's') + '. Remova uma antes de escolher outra.');
+    const current = new Map(game.custom.flatMap(question => [[question.id, question], ...(question.source ? [[question.source, question]] : [])]));
+    const picked = ids.map(id => {
+      const kept = current.get(id);
+      if (kept) return kept;
+      const found = bank.find(question => question.id === id);
+      requireRule(found, 'Uma das perguntas escolhidas não existe mais no banco.', 404);
+      return { id: crypto.randomUUID(), source: found.id, prompt: found.prompt, options: [...found.options], correct: found.correct };
+    });
+    requireRule(new Set(picked.map(question => question.source || question.id)).size === picked.length, 'Há perguntas repetidas na seleção.', 400);
+    game.custom = picked;
+  }
   if (action === 'importDeck') {
     // Customizado: copia perguntas de um deck do banco para a partida, em ordem aleatória.
-    requireRule(game.mode === 'custom', 'A importação de deck é do modo Customizado.');
+    requireRule(usesSelection(game), 'A importação de deck é da seleção manual de perguntas.');
     const deck = textValue(body.deck, 64);
     const room = 200 - game.custom.length;
     requireRule(room > 0, 'A partida já tem 200 perguntas.');
@@ -261,10 +297,16 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
 // Painel de sons (estilo instant buttons): o admin dispara e o LED toca. Vale em qualquer fase.
 export const SOUNDS = ['aplausos', 'tambores', 'acerto', 'erro', 'suspense', 'tictac', 'vitoria', 'buzina', 'badumtss', 'whoosh', 'tempo', 'atencao'];
 
-const setupActions = ['configure', 'importDeck', 'addRegistered', 'addTeam', 'renameTeam', 'removeTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
+const setupActions = ['configure', 'setSelection', 'importDeck', 'addRegistered', 'addTeam', 'renameTeam', 'removeTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
 
 export function control(game, body, bank, now, randomInt) {
   const { action } = body;
+  if (action === 'ranking') {
+    // Mostrar ou ocultar o ranking ao público: vale em qualquer fase e não mexe em nenhum ponto.
+    requireRule(typeof body.visible === 'boolean', 'Informe se o ranking fica visível.', 400);
+    game.rankingVisible = body.visible;
+    return;
+  }
   if (action === 'sound') {
     requireRule(SOUNDS.includes(body.sound), 'Som desconhecido.', 400);
     game.sound = { id: crypto.randomUUID(), name: body.sound, at: now };
@@ -285,16 +327,25 @@ export function control(game, body, bank, now, randomInt) {
     }
     if (game.mode === 'arena') {
       requireRule(game.stages?.length, 'Monte as etapas da Arena antes de iniciar.');
-      game.stages.forEach((stage, index) => {
+      if (!game.manual) game.stages.forEach((stage, index) => {
         const pool = stage.deck ? bank.filter(question => question.deck === stage.deck) : bank;
         requireRule(pool.length, 'O deck da etapa ' + (index + 1) + ' não tem perguntas.');
       });
       game.stage = 0;
       game.stageRound = 0;
       game.stageStart = teamTotals(game);
-    } else if (game.mode === 'custom') {
-      requireRule(game.count && game.count <= game.custom.length, 'Configure a quantidade e cadastre as perguntas da partida.');
-    } else {
+    }
+    if (usesSelection(game)) {
+      // Escolha manual: a quantidade selecionada precisa ser exatamente a configurada (validado aqui, no servidor).
+      const planned = plannedCount(game);
+      requireRule(planned >= 1, 'Configure a quantidade de perguntas da partida.');
+      const missing = planned - game.custom.length;
+      requireRule(missing <= 0, 'Faltam ' + missing + ' pergunta' + (missing === 1 ? '' : 's') + ' para completar a seleção (' + game.custom.length + ' de ' + planned + ').');
+      requireRule(missing >= 0, 'Há ' + -missing + ' pergunta' + (missing === -1 ? '' : 's') + ' a mais que o configurado (' + game.custom.length + ' de ' + planned + '). Remova da seleção.');
+      // Perguntas que saíram do banco desde que foram escolhidas: o administrador decide o que fazer antes de começar.
+      const gone = game.custom.filter(question => question.source && !bank.some(item => item.id === question.source));
+      requireRule(!gone.length, 'Estas perguntas foram removidas do banco: ' + gone.map(question => '"' + question.prompt.slice(0, 40) + '"').join(', ') + '. Troque-as na seleção.');
+    } else if (game.mode !== 'arena') {
       requireRule(deckPool(game, bank).length, game.deck ? 'O deck escolhido não tem perguntas.' : 'Cadastre pelo menos uma pergunta no banco.');
     }
     game.phase = 'intro';
@@ -329,23 +380,24 @@ export function control(game, body, bank, now, randomInt) {
     }
     case 'release': {
       requireRule((mode === 'duel' ? ['draw'] : ['intro', 'ready']).includes(phase), 'Prepare a rodada antes de liberar a pergunta.');
-      requireRule(game.mode !== 'custom' || game.roundNumber < game.count, 'Todas as perguntas configuradas já foram exibidas.');
+      requireRule(!usesSelection(game) || game.roundNumber < game.custom.length, 'Todas as perguntas configuradas já foram exibidas.');
       requireRule(!stage || game.stageRound < stage.rounds, 'Esta etapa terminou. Avance para a próxima etapa.');
       // Quem responde: X1, os dois sorteados; Todos por um, um integrante da equipe da vez; demais, todos.
       const turn = mode === 'squad' ? turnOf(game) : null;
       requireRule(mode !== 'squad' || turn, 'Cadastre jogadores nas equipes.');
       const eligible = mode === 'duel' ? game.drawn : turn ? [turn.player] : game.players.map(person => person.id);
       requireRule(eligible.length, 'Aguarde a entrada de pelo menos um jogador.');
-      const source = game.mode === 'custom' ? game.custom.slice(0, game.count) : deckPool(game, bank);
+      const source = usesSelection(game) ? game.custom : deckPool(game, bank);
       let available = source.filter(question => !game.used.includes(question.id));
-      if (!available.length && game.mode !== 'custom') {
+      if (!available.length && !usesSelection(game)) {
         game.used = [];
         available = source;
       }
       requireRule(available.length, 'As perguntas acabaram. Cadastre novas perguntas no banco ou encerre a partida.');
       // Customizado segue a ordem cadastrada; nos modos do banco a próxima pergunta é sorteada.
-      const question = available.find(question => question.id === body.question)
-        || (game.mode === 'custom' ? available[0] : available[randomInt(available.length)]);
+      // Seleção manual: sempre a próxima da ordem definida pelo administrador (nada é sorteado nem trocado).
+      const question = usesSelection(game) ? available[0]
+        : available.find(question => question.id === body.question) || available[randomInt(available.length)];
       game.used.push(question.id);
       game.roundNumber++;
       if (stage) game.stageRound++;
@@ -366,6 +418,8 @@ export function control(game, body, bank, now, randomInt) {
     case 'reveal': {
       requireRule(phase === 'closed', 'Aguarde as respostas ou o fim do tempo.');
       const { round } = game;
+      // Os pontos de uma rodada entram uma única vez, mesmo com pedidos repetidos ou reconexões.
+      requireRule(!round.gains, 'O resultado desta rodada já foi liberado.');
       const correct = Object.entries(round.answers)
         .filter(([, answer]) => answer.choice === round.question.correct);
       const roundMode = round.mode || mode;
@@ -376,10 +430,13 @@ export function control(game, body, bank, now, randomInt) {
         round.outcome = correct.length === 0 ? { type: 'none' }
           : tie ? { type: 'tie', elapsed: correct[0][1].elapsed }
           : { type: 'winner', player: correct[0][0], elapsed: correct[0][1].elapsed };
-        // X1: só pontua quem acertou mais rápido. Empate no mesmo décimo: os dois pontuam.
-        const scorers = round.outcome.type === 'winner' ? [round.outcome.player] : round.outcome.type === 'tie' ? correct.map(([id]) => id) : [];
-        for (const id of scorers) gains[id] = 10;
-      } else if (roundMode === 'easy') {
+        // X1: quem acerta sozinho leva 10; se os dois acertam, o mais rápido leva 10 e o outro 5;
+        // empate exato no tempo (mesmo décimo de segundo): 10 para os dois; ninguém acertou: 0.
+        if (round.outcome.type === 'tie') for (const [id] of correct) gains[id] = 10;
+        else if (round.outcome.type === 'winner') {
+          gains[correct[0][0]] = 10;
+          if (correct.length === 2) gains[correct[1][0]] = 5;
+        }      } else if (roundMode === 'easy') {
         // Cada um por si: o acerto vale os segundos inteiros que restavam no cronômetro de cada um,
         // arredondados como o cronômetro mostra (para cima). Errada, em branco ou fora do prazo: zero.
         const limit = round.limit ?? game.duration * 1000;
@@ -396,7 +453,7 @@ export function control(game, body, bank, now, randomInt) {
     }
     case 'next':
       requireRule(phase === 'revealed', 'Libere o resultado para preparar a próxima rodada.');
-      requireRule(game.mode !== 'custom' || game.roundNumber < game.count, 'Todas as perguntas configuradas já foram exibidas.');
+      requireRule(!usesSelection(game) || game.roundNumber < game.custom.length, 'Todas as perguntas configuradas já foram exibidas.');
       requireRule(!stage || game.stageRound < stage.rounds,
         game.stage + 1 < (game.stages?.length || 0) ? 'Esta etapa terminou. Avance para a próxima etapa.' : 'Esta foi a última rodada da Arena. Encerre a partida.');
       if (mode === 'squad') game.turn++;
@@ -519,12 +576,21 @@ export function snapshot(game, role, token, now) {
     closed: 'question', revealed: 'result', ready: 'standby', final: 'final' })[phase];
   const showRoster = admin || role === 'led' || ((open || (role === 'player' && !me)) && game.mode !== 'easy');
   const roster = (showRoster ? game.players : game.players.filter(person => drawn.includes(person.id))).map(visiblePlayer);
+  // Partidas antigas (sem o campo) continuam mostrando o ranking; as novas começam ocultas.
+  const rankingVisible = game.rankingVisible !== false;
+  // Oculto: o servidor nem envia pontos acumulados, classificação, destaque ou vencedor ao público.
+  // Só o administrador recebe tudo (ocultar na tela, só com CSS, não bastaria: o navegador veria os dados).
+  const concealed = !admin && !rankingVisible;
   const view = {
-    id, title, mode, baseMode: game.mode, roundNumber, phase, scene, teams, rankedBy, roster, drawn, drawAt,
+    id, title, mode, baseMode: game.mode, roundNumber, phase, scene, teams, rankedBy, roster, drawn, drawAt, rankingVisible,
     // Na visão pública (em cache por até 1 s) o horário não serve para acertar o relógio do aparelho.
     me: me ? visiblePlayer(me) : null, ...(open ? { generatedAt: now } : { serverTime: now }),
-    ranking: showResult || phase === 'final' ? ranking(game) : [],
+    ranking: !concealed && (showResult || phase === 'final') ? ranking(game) : [],
   };
+  if (concealed) {
+    for (const person of view.roster) delete person.score;
+    if (view.me) delete view.me.score;
+  }
   // Todos por um: equipe da vez e quem responde (na rodada aberta ou a próxima, entre rodadas).
   if (mode === 'squad') {
     const upcoming = round ? { team: round.turnTeam, player: round.eligible[0] } : turnOf(game);
@@ -533,11 +599,12 @@ export function snapshot(game, role, token, now) {
   if (game.mode === 'arena') {
     view.arena = {
       stage: game.stage, total: game.stages.length, round: game.stageRound,
-      stages: game.stages, results: game.stageResults,
+      stages: game.stages,
+      results: concealed ? game.stageResults.map(({ index, mode, rounds }) => ({ index, mode, rounds, winners: [], points: {} })) : game.stageResults,
     };
   }
   // Destaque individual no final dos modos por equipe.
-  if (phase === 'final' && rankedBy === 'teams' && game.players.length) {
+  if (!concealed && phase === 'final' && rankedBy === 'teams' && game.players.length) {
     const best = [...game.players].sort((a, b) => b.score - a.score)[0];
     if (best.score > 0) view.mvp = { id: best.id, name: best.name, team: best.team, score: best.score };
   }
@@ -567,6 +634,7 @@ export function snapshot(game, role, token, now) {
   }
   if (admin) Object.assign(view, {
     duration: game.duration, count: game.count, pair: game.pair, custom: game.custom, used: game.used, deck: game.deck || '',
+    manual: usesSelection(game), planned: plannedCount(game),
   });
   return view;
 }

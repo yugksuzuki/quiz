@@ -17,9 +17,15 @@ Game quiz ao vivo com três telas sincronizadas e quatro modos de jogo. A admini
 - **Cada um por si** usa o banco de perguntas e recebe jogadores por QR Code e nome. O acerto vale os segundos inteiros que restavam no cronômetro de cada jogador (arredondados como o cronômetro mostra); errada, em branco ou fora do prazo vale zero.
 - **Todos por um** joga por turnos: em cada vez, uma equipe recebe uma pergunta diferente e um integrante responde por ela (em rodízio; com um único jogador cadastrado, a equipe usa um só aparelho). Cada acerto vale 10 pontos.
 - **Arena** é uma partida em etapas. O administrador escolhe a ordem dos modos (Cada um por si, Todos por um, X1 ou Live), o deck e as rodadas de cada etapa. Os jogadores são fixos e com equipe; os pontos individuais somam para a equipe, e o final mostra o placar por equipes, o vencedor de cada etapa e o destaque individual.
-- **X1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Só quem acerta mais rápido pontua (10 pontos); empate no mesmo décimo de segundo pontua os dois.
+- **X1** sorteia um jogador de cada equipe, inclusive de equipes reutilizadas. Quem acerta sozinho leva 10 pontos; se os dois acertam, o mais rápido leva 10 e o outro 5; empate no mesmo décimo de segundo vale 10 para os dois; se os dois erram, ninguém pontua.
 
-No Live, no Customizado e no Todos por um, cada acerto vale 10 pontos; no X1, só o acerto mais rápido de cada duelo; no Cada um por si, os segundos restantes. O placar pode ser individual ou por equipes, conforme o modo.
+No Live, no Customizado e no Todos por um, cada acerto vale 10 pontos; no X1, 10 e 5 conforme a regra acima; no Cada um por si, os segundos restantes. O placar pode ser individual ou por equipes, conforme o modo.
+
+## Ranking e perguntas
+
+- **Visibilidade do ranking:** no admin, o cartão "Visibilidade do ranking" (Hide / Show) decide se o telão e os jogadores veem pontos e classificação. Toda partida nova começa oculta. Com o ranking oculto o servidor nem envia pontos acumulados, classificação, destaque ou vencedor ao público; o admin sempre recebe tudo e os pontos continuam sendo calculados.
+- **TOP 3 (Cada um por si):** com o ranking visível, o telão mostra um pódio (ouro, prata e bronze) com os três primeiros e uma lista compacta da 4ª colocação em diante. Os outros modos mantêm a apresentação anterior.
+- **Escolha manual de perguntas:** na preparação, "Escolher as perguntas manualmente" (sempre ligada no Customizado) abre o banco com busca por texto e filtro por deck. A quantidade selecionada precisa ser exatamente a configurada (na Arena, a soma das rodadas das etapas), na ordem definida pelo administrador, e o servidor valida isso ao iniciar. As perguntas são copiadas para a partida e o banco não é alterado.
 
 ## Rodar e testar
 

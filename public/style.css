@@ -468,3 +468,43 @@ button.danger-solid:hover:not(:disabled) { background:#ef4a6d; border-color:#ef4
 .pick .avatar { width:36px; height:36px; font-size:.8rem; }
 .pick span { display:grid; line-height:1.2; min-width:0; }
 .pick strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* ===== TOP 3 do ranking (Cada um por si): pódio e lista compacta ===== */
+.podium { list-style:none; margin:0 auto; padding:0; display:flex; align-items:flex-end; justify-content:center; gap:1.6cqw; width:min(100%,74cqw); }
+.podium-step { --tone:#f6c453; position:relative; display:grid; justify-items:center; align-content:end; gap:.35cqw; padding:1.2cqw 1cqw 1.1cqw; border-radius:1.5cqw 1.5cqw .6cqw .6cqw; text-align:center;
+  border:.22cqw solid var(--tone); background:linear-gradient(180deg,color-mix(in srgb,var(--tone),transparent 78%),#0a0f2ab8 85%); box-shadow:0 0 2.4cqw color-mix(in srgb,var(--tone),transparent 70%); }
+.podium-step.gold { --tone:#f6c453; width:21cqw; min-height:23cqw; }
+.podium-step.silver { --tone:#cdd6e8; width:18cqw; min-height:19cqw; }
+.podium-step.bronze { --tone:#d98a4e; width:18cqw; min-height:16.5cqw; }
+.podium-rank { position:absolute; top:-1.9cqw; left:50%; translate:-50% 0; display:grid; place-items:center; min-width:4.6cqw; height:3.8cqw; padding:0 1.2cqw; border-radius:99px;
+  background:var(--tone); color:#171204; font-family:"Anton","Impact",sans-serif; font-size:2.4cqw; line-height:1; box-shadow:0 .4cqw 1.2cqw #0008; }
+.podium-step .avatar { width:8cqw; height:8cqw; border-width:.28cqw; border-color:var(--tone); font-size:2.8cqw; }
+.podium-step.gold .avatar { width:9.5cqw; height:9.5cqw; font-size:3.4cqw; }
+.podium-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:2cqw; }
+.podium-step.gold .podium-name { font-size:2.6cqw; }
+.podium-score { color:var(--tone); font-size:1.7cqw; font-weight:700; }
+.podium-score b { font-family:"Anton","Impact",sans-serif; font-weight:400; font-size:3.6cqw; line-height:1; font-variant-numeric:tabular-nums; }
+.podium-step.gold .podium-score b { font-size:4.8cqw; }
+.has-podium .scene-content { gap:2.4cqw; align-content:start; padding-top:2.6cqw; }
+.has-podium .result-answer { margin:0 0 .6cqw; }
+.has-podium .score-list { width:min(100%,56cqw); gap:.3cqw; }
+.has-podium .score-list li { font-size:1.4cqw; padding:.25cqw .8cqw; }
+.has-podium .score-list li b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lite .podium-step { box-shadow:none; }
+.podium .silhouette { color:var(--tone); }
+
+/* ===== Admin: visibilidade do ranking e seleção de perguntas ===== */
+.rank-toggle { display:grid; grid-template-columns:1fr 1fr; gap:.4rem; padding:.3rem; border-radius:12px; background:#0a0f1e; border:1px solid var(--line); }
+.rank-toggle button { border-color:transparent; background:transparent; font-weight:800; letter-spacing:.04em; text-transform:uppercase; font-size:.85rem; }
+.rank-toggle button.is-active[data-action=rankShow] { background:var(--green); border-color:var(--green); color:#062c20; }
+.rank-toggle button.is-active[data-action=rankHide] { background:#d6385a; border-color:#d6385a; color:#fff; }
+.selection-status { margin:0; padding:.55rem .8rem; border-radius:10px; border:1px solid #ffb84d88; background:#3a2a0a66; color:#ffd58a; font-size:.95rem; }
+.selection-status.ok { border-color:#4aedaa88; background:#0b2e2366; color:var(--green); }
+.selection-list { margin:0; padding:0; list-style:none; display:grid; gap:.45rem; }
+.selection-item { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:.75rem; padding:.55rem .75rem; border:1px solid var(--line); border-radius:12px; background:#0d1424; }
+.selection-n { display:grid; place-items:center; min-width:2rem; height:2rem; border-radius:50%; background:#083347; color:var(--cyan); }
+.bank-pick { max-height:420px; overflow:auto; }
+.bank-row.is-taken { opacity:.6; }
+details.more { border:1px dashed var(--line); border-radius:12px; padding:.6rem .85rem; }
+details.more summary { cursor:pointer; font-weight:700; color:var(--muted); }
+details.more[open] summary { margin-bottom:.75rem; }

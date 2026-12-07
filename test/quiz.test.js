@@ -146,10 +146,15 @@ test('Duelo reutiliza equipes, restringe perguntas, revela vencedor e percorre c
   await send(id,a.token,round.id,1);
   assert.equal((await screen(id,'led')).round.outcome,undefined);
   await op(id,'reveal');
+  // Ranking começa oculto: o telão não recebe classificação nem pontos acumulados.
+  const hidden = await screen(id,'led');
+  assert.equal(hidden.rankingVisible,false);
+  assert.deepEqual(hidden.ranking,[]);
+  await op(id,'ranking',{ visible:true });
   const result = await screen(id,'led');
   assert.equal(result.round.outcome.player,b.view.me.id);
-  // X1: os dois acertaram, mas só o mais rápido (b) pontua.
-  assert.deepEqual(result.ranking.map(team=>team.score),[10,0]);
+  // X1: os dois acertaram; o mais rápido (b) leva 10 e o outro (a) leva 5.
+  assert.deepEqual(result.ranking.map(team=>team.score),[10,5]);
   assert.equal(result.ranking[0].id, result.roster.find(person => person.id === b.view.me.id).team);
   await op(id,'next');
   const next = await op(id,'draw',{ teamA,teamB });
@@ -330,8 +335,8 @@ test('Tempo por pergunta ajustável em todos os modos e entre perguntas', () => 
   assert.equal(game.round.deadline,5000 + 40000);
 });
 
-test('X1 pontua só quem acertou mais rápido; empate pontua os dois; ninguém certo, ninguém pontua', () => {
-  const bank = [{ ...q,id:'a' },{ ...q,id:'b' },{ ...q,id:'c' }];
+test('X1: um acerto vale 10; os dois acertam, o mais rápido leva 10 e o outro 5; empate 10 e 10; ninguém acerta, 0', () => {
+  const bank = [{ ...q,id:'a' },{ ...q,id:'b' },{ ...q,id:'c' },{ ...q,id:'d' },{ ...q,id:'e' }];
   const game = newGame({ mode:'duel' },0);
   const run = (action, now, input = {}) => control(game,{ action,...input },bank,now,()=>0);
   run('addTeam',0,{ name:'A' });
@@ -345,15 +350,93 @@ test('X1 pontua só quem acertou mais rápido; empate pontua os dois; ninguém c
     run('release',start + 100);
     for (const [person, choice, at] of answers) answer(game,person.token,{ round:game.round.id,choice },start + 100 + at);
     run('reveal',start + 30000);
+    const gains = { ...game.round.gains };
     run('next',start + 30001);
+    return gains;
   };
   run('start',0);
-  play(0, [[ana,1,1200],[bia,1,3400]]);
-  assert.deepEqual([ana.score,bia.score],[10,0], 'os dois acertaram: só Ana, a mais rápida');
-  play(100000, [[ana,0,800],[bia,1,5000]]);
-  assert.deepEqual([ana.score,bia.score],[10,10], 'só Bia acertou: Bia vence e pontua');
-  play(200000, [[ana,1,2210],[bia,1,2240]]);
-  assert.deepEqual([ana.score,bia.score],[20,20], 'mesmo décimo: empate, os dois pontuam');
+  // Cenário B: os dois acertam, Ana é mais rápida: Ana +10, Bia +5.
+  assert.deepEqual(play(0,[[ana,1,1200],[bia,1,3400]]),{ [ana.id]:10,[bia.id]:5 });
+  assert.deepEqual([ana.score,bia.score],[10,5]);
+  // Os dois acertam, Bia é mais rápida: Bia +10, Ana +5 (os pontos anteriores ficam).
+  assert.deepEqual(play(100000,[[ana,1,5000],[bia,1,800]]),{ [bia.id]:10,[ana.id]:5 });
+  assert.deepEqual([ana.score,bia.score],[15,15]);
+  // Cenário A: só Bia acerta: Bia +10, Ana 0.
+  assert.deepEqual(play(200000,[[ana,0,800],[bia,1,5000]]),{ [bia.id]:10 });
+  assert.deepEqual([ana.score,bia.score],[15,25]);
+  // Só Ana acerta: Ana +10.
+  assert.deepEqual(play(300000,[[ana,1,800],[bia,3,500]]),{ [ana.id]:10 });
+  assert.deepEqual([ana.score,bia.score],[25,25]);
+  // Os dois acertam exatamente no mesmo tempo: 10 e 10.
+  assert.deepEqual(play(400000,[[ana,1,2210],[bia,1,2240]]),{ [ana.id]:10,[bia.id]:10 });
+  assert.deepEqual([ana.score,bia.score],[35,35]);
+  // Cenário C: os dois erram: ninguém pontua.
+  assert.deepEqual(play(500000,[[ana,0,100],[bia,2,200]]),{});
+  assert.deepEqual([ana.score,bia.score],[35,35]);
+});
+
+test('A liberação do resultado só conta os pontos uma vez, mesmo com pedido repetido', () => {
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}) => control(game,{ action,...input },[{ ...q,id:'one' },{ ...q,id:'two' }],now,()=>0);
+  run('addPlayer',0,{ name:'Ana' });
+  run('start',0);
+  run('release',100);
+  answer(game,game.players[0].token,{ round:game.round.id,choice:1 },200);
+  run('reveal',30000);
+  assert.equal(game.players[0].score,10);
+  assert.throws(() => run('reveal',30001),/indisponível|já foi liberado|Aguarde/);
+  assert.equal(game.players[0].score,10);
+});
+
+test('Ranking começa oculto e o servidor não envia pontos nem classificação ao público', () => {
+  const bank = [{ ...q,id:'one' },{ ...q,id:'two' }];
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}) => control(game,{ action,...input },bank,now,()=>0);
+  run('addTeam',0,{ name:'A' });
+  run('addTeam',0,{ name:'B' });
+  const [teamA,teamB] = game.teams.map(team => team.id);
+  run('configure',0,{ rankedBy:'teams' });
+  run('addPlayer',0,{ name:'Ana',team:teamA });
+  run('addPlayer',0,{ name:'Bia',team:teamB });
+  const [ana,bia] = game.players;
+  assert.equal(game.rankingVisible,false);
+  run('start',0);
+  run('release',100);
+  answer(game,ana.token,{ round:game.round.id,choice:1 },200);
+  answer(game,bia.token,{ round:game.round.id,choice:0 },200);
+  run('reveal',30000);
+  assert.equal(ana.score,10, 'a pontuação continua sendo calculada com o ranking oculto');
+  for (const [role, token] of [['led',''],['public',''],['player',ana.token]]) {
+    const view = snapshot(game,role,token,30001);
+    assert.equal(view.rankingVisible,false);
+    assert.deepEqual(view.ranking,[]);
+    assert.ok(view.roster.every(person => !('score' in person)), role + ' recebeu pontos acumulados');
+    if (view.me) assert.ok(!('score' in view.me));
+    assert.ok(!JSON.stringify(view).includes('"score"'), role + ' vazou "score"');
+    assert.equal(view.mvp,undefined);
+    // Identificação e feedback de acerto e erro continuam.
+    if (role !== 'player') assert.deepEqual(view.roster.map(person => person.name),['Ana','Bia']);
+    else assert.equal(view.me.name,'Ana');
+    assert.equal(view.round.correct,1);
+  }
+  // O administrador sempre recebe os dados completos.
+  const admin = snapshot(game,'admin','',30001);
+  assert.deepEqual(admin.ranking.map(item => item.score),[10,0]);
+  assert.equal(admin.roster.find(person => person.name === 'Ana').score,10);
+  // Mostrar, ocultar de novo e mostrar na partida encerrada.
+  run('ranking',30002,{ visible:true });
+  assert.deepEqual(snapshot(game,'led','',30003).ranking.map(item => item.score),[10,0]);
+  assert.equal(snapshot(game,'led','',30003).roster.find(person => person.name === 'Ana').score,10);
+  run('ranking',30004,{ visible:false });
+  assert.deepEqual(snapshot(game,'led','',30005).ranking,[]);
+  run('end',30006);
+  assert.equal(snapshot(game,'led','',30007).mvp,undefined);
+  run('ranking',30008,{ visible:true });
+  assert.equal(snapshot(game,'led','',30009).mvp.name,'Ana');
+  assert.throws(() => run('ranking',30010,{ visible:'sim' }),/visível/);
+  // Partidas antigas, sem o campo, continuam mostrando o ranking.
+  delete game.rankingVisible;
+  assert.equal(snapshot(game,'led','',30011).rankingVisible,true);
 });
 
 test('Cada um por si: acerto vale os segundos restantes de cada um (como o cronômetro mostra)', () => {
@@ -416,6 +499,7 @@ test('Arena: etapas em ordem com as regras de cada modo, resultado por etapa e d
   assert.throws(() => run('start'), /etapas/);
   assert.throws(() => run('configure',0,{ title:'Arena', stages:[{ mode:'custom', rounds:1 }] }), /modo da etapa/);
   run('configure',0,{ title:'Arena', stages:[{ mode:'easy', deck:'', rounds:1 },{ mode:'squad', deck:'', rounds:2 },{ mode:'duel', deck:'', rounds:1 }] });
+  run('ranking',0,{ visible:true });
   run('start');
   // Etapa 1, Cada um por si: Ana acerta com 15 s restantes, Bia erra.
   assert.equal(snapshot(game,'led','',1).mode,'easy');
@@ -434,7 +518,7 @@ test('Arena: etapas em ordem com as regras de cada modo, resultado por etapa e d
     if (who === ana) run('next',at + 300);
   }
   run('nextStage',9000);
-  // Etapa 3, X1: Bia acerta mais rápido.
+  // Etapa 3, X1: os dois acertam, Bia é mais rápida (Bia +10, Ana +5).
   run('draw',9100,{ teamA,teamB });
   run('release',9200);
   answer(game,ana.token,{ round:game.round.id,choice:1 },11000);
@@ -442,12 +526,16 @@ test('Arena: etapas em ordem com as regras de cada modo, resultado por etapa e d
   run('reveal',11100);
   assert.throws(() => run('nextStage',11200), /última etapa/);
   run('end',11300);
-  assert.deepEqual([ana.score,bia.score],[25,20]);
+  assert.deepEqual([ana.score,bia.score],[30,20]);
   const view = snapshot(game,'led','',11400);
   assert.deepEqual(view.arena.results.map(result => result.winners),[[teamA],[teamA, teamB],[teamB]]);
-  assert.deepEqual(view.arena.results.map(result => result.points[teamA]),[15,10,0]);
+  assert.deepEqual(view.arena.results.map(result => result.points[teamA]),[15,10,5]);
   assert.equal(view.mvp.name,'Ana');
-  assert.deepEqual(view.ranking.map(team => team.score),[25,20]);
+  assert.deepEqual(view.ranking.map(team => team.score),[30,20]);
+  // Com o ranking oculto, os vencedores e pontos de cada etapa também não vão ao público.
+  run('ranking',11500,{ visible:false });
+  const hidden = snapshot(game,'led','',11600);
+  assert.ok(hidden.arena.results.every(result => result.winners.length === 0 && Object.keys(result.points).length === 0));
 });
 
 test('Visão pública dos jogadores não traz tokens nem dados pessoais e lista quem pode responder', () => {
@@ -546,4 +634,103 @@ test('Cadastro central: nome sem acento ou maiúscula conta como repetido, foto 
   await adminPost('cadastro',{ remove:saved.id });
   assert.equal((await adminGet()).cadastro.length,base + 2);
   assert.ok((await adminGet(one.id)).roster.some(person => person.name === 'João Silva'));
+});
+
+test('Seleção manual: quantidade exata, ordem do administrador, sem repetidas e validada no servidor', () => {
+  const bank = Array.from({ length:8 }, (_, index) => ({ id:'b' + index, prompt:'Pergunta ' + index, options:['A','B','C'], correct:index % 3, deck:index < 4 ? 'x' : 'y' }));
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now = 0, input = {}, list = bank) => control(game,{ action,...input },list,now,()=>0);
+  run('addPlayer',0,{ name:'Ana' });
+  // Automático por padrão: nada muda.
+  assert.equal(game.manual,false);
+  assert.throws(() => run('setSelection',0,{ ids:['b0'] }),/escolha manual/);
+  run('configure',0,{ manual:true,count:3 });
+  assert.equal(snapshot(game,'admin','',0).planned,3);
+  assert.equal(snapshot(game,'admin','',0).manual,true);
+  // Menos ou mais que o configurado: não inicia.
+  run('setSelection',0,{ ids:['b5','b1'] });
+  assert.throws(() => run('start'),/Faltam 1 pergunta/);
+  assert.throws(() => run('setSelection',0,{ ids:['b5','b1','b2','b3'] }),/tem 3 perguntas/);
+  assert.throws(() => run('setSelection',0,{ ids:['b5','b5'] }),/repetidas/);
+  assert.throws(() => run('setSelection',0,{ ids:['b5','nao-existe'] }),/não existe mais/);
+  assert.equal(game.custom.length,2, 'seleção inválida não altera a lista');
+  // Ordem escolhida (b5, b1, b6) e reordenação preserva as perguntas já copiadas.
+  run('setSelection',0,{ ids:['b5','b1','b6'] });
+  const [first] = game.custom;
+  run('setSelection',0,{ ids:['b6','b5','b1'] });
+  assert.deepEqual(game.custom.map(question => question.source),['b6','b5','b1']);
+  assert.equal(game.custom[1].id,first.id);
+  // O banco não é alterado: a partida guarda cópias.
+  assert.ok(bank.every(question => !('source' in question)));
+  // Pergunta que saiu do banco antes de iniciar: bloqueia e explica.
+  assert.throws(() => run('start',0,{},bank.filter(question => question.id !== 'b5')),/removidas do banco/);
+  run('start',0);
+  // Só as selecionadas, na ordem definida; nada é sorteado nem acrescentado.
+  const seen = [];
+  for (let index = 0; index < 3; index++) {
+    run('release',1000 + index * 100000);
+    seen.push(game.round.question.source);
+    run('close',1001 + index * 100000);
+    run('reveal',1002 + index * 100000);
+    if (index < 2) run('next',1003 + index * 100000);
+  }
+  assert.deepEqual(seen,['b6','b5','b1']);
+  assert.throws(() => run('next',900000),/já foram exibidas/);
+  // A seleção fica no estado da partida (persiste em reload e reconexão).
+  assert.deepEqual(snapshot(game,'admin','',900001).custom.map(question => question.source),['b6','b5','b1']);
+  assert.throws(() => run('setSelection',0,{ ids:['b0'] }),/antes de iniciar/);
+});
+
+test('Seleção manual funciona em todos os modos e na Arena soma as rodadas das etapas', () => {
+  const bank = Array.from({ length:6 }, (_, index) => ({ id:'q' + index, prompt:'P' + index, options:['A','B'], correct:0 }));
+  for (const mode of ['easy','live','squad','duel','custom']) {
+    const game = newGame({ mode },0);
+    const run = (action, input = {}) => control(game,{ action,...input },bank,0,()=>0);
+    if (mode !== 'easy') {
+      run('addTeam',{ name:'A' });
+      run('addTeam',{ name:'B' });
+      run('addPlayer',{ name:'Ana',team:game.teams[0].id });
+      run('addPlayer',{ name:'Bia',team:game.teams[1].id });
+    }
+    run('configure',mode === 'custom' ? { count:2 } : { manual:true,count:2 });
+    run('setSelection',{ ids:['q3','q0'] });
+    assert.deepEqual(game.custom.map(question => question.source),['q3','q0'], mode);
+    run('start');
+    assert.equal(game.phase,'intro');
+  }
+  // Arena: 1 + 2 rodadas = 3 perguntas escolhidas, na ordem, independente do deck de cada etapa.
+  const arena = newGame({ mode:'arena' },0);
+  const run = (action, input = {}, now = 0) => control(arena,{ action,...input },bank,now,()=>0);
+  run('addTeam',{ name:'A' });
+  run('addTeam',{ name:'B' });
+  run('addPlayer',{ name:'Ana',team:arena.teams[0].id });
+  run('addPlayer',{ name:'Bia',team:arena.teams[1].id });
+  run('configure',{ stages:[{ mode:'live',deck:'',rounds:1 },{ mode:'squad',deck:'',rounds:2 }] });
+  run('configure',{ manual:true });
+  assert.equal(plannedOf(arena),3);
+  run('setSelection',{ ids:['q4','q2'] });
+  assert.throws(() => run('start'),/Faltam 1/);
+  run('setSelection',{ ids:['q4','q2','q1'] });
+  run('start');
+  run('release',{},1000);
+  assert.equal(arena.round.question.source,'q4');
+});
+const plannedOf = game => snapshot(game,'admin','',0).planned;
+
+test('Seleção manual pela API: o banco é consultado no servidor e o jogo usa a ordem escolhida', async () => {
+  const bankList = (await adminGet()).questions;
+  assert.ok(bankList.length >= 3);
+  const [one,two,three] = bankList.slice(0,3);
+  const { id } = await adminPost('games',{ mode:'live',title:'Escolhida' });
+  await op(id,'addPlayer',{ name:'Selecionada Silva' });
+  await op(id,'configure',{ title:'Escolhida',manual:true,count:2,duration:20 });
+  await call('admin/' + id,post({ action:'setSelection',ids:[one.id,'inexistente'] },admin),404);
+  await call('admin/' + id,post({ action:'setSelection',ids:[one.id,two.id,three.id] },admin),409);
+  await call('admin/' + id,post({ action:'start' },admin),409);
+  const chosen = await op(id,'setSelection',{ ids:[three.id,one.id] });
+  assert.deepEqual(chosen.custom.map(question => question.source),[three.id,one.id]);
+  await op(id,'start');
+  const released = await op(id,'release');
+  assert.equal(released.round.prompt,three.prompt);
+  assert.equal((await adminGet(id)).custom.length,2, 'a seleção continua após recarregar');
 });

@@ -367,8 +367,10 @@ function teamStage(game, teams) {
       + column(teams[1], 'b') + (expired ? timeUp('on-stage') : '') + '</section>';
   }
 
-  const showScore = scene === 'result' || scene === 'final';
-  const scores = teams.map(team => teamScore(game, team));
+  // Ranking oculto: o servidor nem envia os pontos; aqui só se omite o que dependeria deles.
+  const rankingOn = game.rankingVisible !== false;
+  const showScore = (scene === 'result' || scene === 'final') && rankingOn;
+  const scores = teams.map(team => showScore ? teamScore(game, team) : 0);
   const leader = scores[0] === scores[1] ? -1 : scores[0] > scores[1] ? 0 : 1;
   const winner = round?.outcome?.type === 'winner' ? round.outcome.player : '';
   const gains = round?.gains || {};
@@ -418,15 +420,15 @@ function teamStage(game, teams) {
     else if (outcome) caption += '<p class="text-[2.2cqw]! font-extrabold text-haze">Sem vencedor</p>';
   }
   if (scene === 'final') {
-    caption = '<p class="text-[1.4cqw]! text-haze">Resultado final</p><p class="final-call font-display text-[3.4cqw]! uppercase leading-none ' + (leader === -1 ? '' : tone[leader ? 'b' : 'a'].text) + '">'
-      + (leader === -1 ? 'Empate' : 'Vitória de ' + esc(teams[leader].name)) + '</p>';
-    // Arena: vencedor de cada etapa e o destaque individual.
-    for (const result of game.arena?.results || []) {
+    caption = '<p class="text-[1.4cqw]! text-haze">Resultado final</p><p class="final-call font-display text-[3.4cqw]! uppercase leading-none ' + (!rankingOn || leader === -1 ? '' : tone[leader ? 'b' : 'a'].text) + '">'
+      + (!rankingOn ? 'Fim de jogo' : leader === -1 ? 'Empate' : 'Vitória de ' + esc(teams[leader].name)) + '</p>';
+    // Arena: vencedor de cada etapa e o destaque individual (só com o ranking visível).
+    for (const result of rankingOn ? game.arena?.results || [] : []) {
       const names = result.winners.map(id => teamName(game, id)).filter(Boolean);
       caption += '<p class="text-[1.35cqw]!"><span class="text-haze">Etapa ' + (result.index + 1) + ', ' + modes[result.mode] + ':</span> '
         + (names.length ? esc(names.join(' e ')) : 'sem pontos') + '</p>';
     }
-    if (game.mvp) caption += '<p class="text-[1.5cqw]! font-semibold">Destaque: ' + esc(game.mvp.name) + ', ' + game.mvp.score + ' pontos</p>';
+    if (rankingOn && game.mvp) caption += '<p class="text-[1.5cqw]! font-semibold">Destaque: ' + esc(game.mvp.name) + ', ' + game.mvp.score + ' pontos</p>';
   }
   const label = scene === 'intro' ? stageLabel(game) : '';
   // A coluna central tem 3 faixas em volta da legenda: a legenda fica no centro vertical da tela e a
@@ -484,14 +486,47 @@ function ledContent(game) {
     } else if (outcome.type === 'tie') result = '<h2>Empate · ' + timeText(outcome.elapsed) + '</h2>';
     else result = '<h2>Sem vencedor</h2>';
   }
-  const size = result ? 4 : 7;
-  const pages = Math.max(1, Math.ceil(game.ranking.length / size));
-  return '<section class="scene">' + head(scene === 'final' ? 'Resultado final' : 'Resultado da rodada')
+  // Cada um por si com o ranking visível: TOP 3 em pódio e o resto numa lista compacta.
+  const podium = game.baseMode === 'easy' && game.mode === 'easy';
+  const rankingOn = game.rankingVisible !== false && game.ranking.length > 0;
+  const size = ledListSize(game);
+  const rest = podium ? game.ranking.slice(3) : game.ranking;
+  const pages = Math.max(1, Math.ceil(rest.length / size));
+  let board = '';
+  if (game.rankingVisible === false) {
+    board = scene === 'final' ? '<p class="result-answer">Fim de jogo</p>' : '';
+  } else if (podium && rankingOn) {
+    board = podiumMarkup(game.ranking.slice(0, 3)) + (rest.length ? scoreList(rest, page % pages, size) : '')
+      + (pages > 1 ? '<span class="score-page">Placar ' + (page % pages + 1) + ' de ' + pages + '</span>' : '');
+  } else {
+    board = scoreList(game.ranking, page % pages, size) + (pages > 1 ? '<span class="score-page">Placar ' + (page % pages + 1) + ' de ' + pages + '</span>' : '');
+  }
+  return '<section class="scene' + (podium && rankingOn ? ' has-podium' : '') + '">' + head(scene === 'final' ? 'Resultado final' : 'Resultado da rodada')
     + '<div class="scene-content">' + result
-    + (scene === 'result' ? '<p class="result-answer">Resposta correta · ' + esc(round.options[round.correct]) + '</p>' : '<h1>' + esc(game.title) + '</h1>')
-    + scoreList(game.ranking, page % pages, size)
-    + (pages > 1 ? '<span class="score-page">Placar ' + (page % pages + 1) + ' de ' + pages + '</span>' : '') + '</div></section>';
+    + (scene === 'result' ? '<p class="result-answer">Resposta correta · ' + esc(round.options[round.correct]) + '</p>' : (podium && rankingOn ? '' : '<h1>' + esc(game.title) + '</h1>'))
+    + board + '</div></section>';
 }
+
+// Itens por página da lista de ranking do telão (no pódio, a lista compacta começa na 4ª colocação).
+function ledListSize(game) {
+  // No pódio, a lista compacta tem menos linhas no resultado da rodada (cabe a linha da resposta correta).
+  if (game.baseMode === 'easy' && game.mode === 'easy') return game.scene === 'result' ? 4 : 6;
+  return game.round?.outcome ? 4 : 7;
+}
+
+// Pódio do TOP 3: 1º no centro e mais alto, 2º à esquerda e 3º à direita; ouro, prata e bronze.
+// Só existem as posições que têm participantes (sem posições fictícias).
+function podiumMarkup(items) {
+  const names = ['gold', 'silver', 'bronze'];
+  const order = items.length >= 3 ? [1, 0, 2] : items.length === 2 ? [1, 0] : [0];
+  return '<ol class="podium podium-' + items.length + '" aria-label="Três primeiros colocados">' + order.map(index => {
+    const item = items[index];
+    return '<li class="podium-step ' + names[Math.min(index, 2)] + ' place-' + (index + 1) + '"><span class="podium-rank">' + item.rank + 'º</span>'
+      + stageAvatar(item) + '<strong class="podium-name">' + esc(item.name) + '</strong>'
+      + '<span class="podium-score"><b>' + item.score + '</b> pts</span></li>';
+  }).join('') + '</ol>';
+}
+
 
 // GSAP e Three.js vêm de /led-fx.js, carregado sob demanda só no painel.
 const fxUrl = '/led-fx.js';
@@ -539,7 +574,8 @@ function playerContent(game) {
   if (!game) return '<section class="card wait">' + logo() + '<h1>Aguardando partida</h1><p class="muted">Assim que o administrador selecionar uma partida, ela aparecerá aqui.</p></section>';
   const { me, round, phase } = game;
   if (phase === 'final') return '<section class="card stack"><span class="pill">Resultado final</span><h1>' + esc(game.title) + '</h1>'
-    + (me ? '<p>Você fez <strong>' + me.score + ' pontos</strong>.</p>' : '') + scoreList(game.ranking) + '</section>';
+    + (me && me.score !== undefined ? '<p>Você fez <strong>' + me.score + ' pontos</strong>.</p>' : '')
+    + (game.rankingVisible === false ? '<p class="muted">Fim de jogo. O placar será divulgado pelo administrador.</p>' : scoreList(game.ranking)) + '</section>';
   // Entrada por nome só no Cada um por si de verdade; na Arena (mesmo numa etapa Cada um por si) o jogador escolhe o perfil.
   if (!me && game.baseMode === 'easy') {
     return '<form class="card stack auth" id="join">' + logo() + '<span class="pill mx-auto">' + modes.easy + '</span><h1 class="center">' + esc(game.title)
@@ -555,7 +591,7 @@ function playerContent(game) {
   // Identificação no rodapé do tablet: "jogador - Equipe".
   const team = teamName(game, me.team);
   const profile = '<footer class="player-foot mt-auto">' + avatar(me) + '<span><strong>' + esc(me.name) + '</strong>'
-    + (team ? ' - ' + esc(team) : '') + '</span><span class="pill">' + me.score + ' pts</span></footer>';
+    + (team ? ' - ' + esc(team) : '') + '</span>' + (me.score !== undefined ? '<span class="pill">' + me.score + ' pts</span>' : '') + '</footer>';
   if (!round) {
     const chosen = game.drawn.includes(me.id);
     // Todos por um: quem responde agora (ou na próxima vez) e de qual equipe é a vez.
@@ -581,7 +617,7 @@ function playerContent(game) {
       const slower = game.mode === 'duel' && outcome?.type === 'winner' && outcome.player !== me.id;
       // Pontos reais da rodada: Cada um por si vale os segundos restantes; os demais, 10.
       feedback = slower
-        ? '<p class="feedback">' + icon('check') + 'Você acertou, mas o adversário foi mais rápido. Sem pontos nesta rodada.</p>'
+        ? '<p class="feedback correct">' + icon('check') + 'Você acertou, mas o adversário foi mais rápido: +' + gained + ' pontos.</p>'
         : '<p class="feedback correct">' + icon('check') + (game.mode === 'duel' && outcome?.type === 'tie' ? 'Empate! Vocês dois acertaram no mesmo tempo, +' + gained + ' pontos'
           : game.mode === 'duel' ? 'Você foi o mais rápido, +' + gained + ' pontos'
           : game.mode === 'easy' ? 'Você acertou com ' + gained + ' s restantes, +' + gained + ' pontos'
@@ -803,7 +839,8 @@ function startAudience() {
   window.addEventListener('online', () => refresh(true));
   if (role === 'led') {
     setInterval(() => {
-      if (!loggedOut && ['result','final'].includes(view?.scene) && view.ranking.length > (view.round?.outcome ? 4 : 7)) {
+      const podium = view?.baseMode === 'easy' && view?.mode === 'easy';
+      if (!loggedOut && ['result','final'].includes(view?.scene) && view.rankingVisible !== false && view.ranking.length - (podium ? 3 : 0) > ledListSize(view)) {
         page++;
         renderLed();
       }

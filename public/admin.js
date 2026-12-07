@@ -15,6 +15,10 @@ let ledPreview = () => '';
 // Cadastro central de jogadores (nome e foto guardados; a equipe é de cada partida).
 let cadastroSearch = '';
 let editingCadastro = '';
+// Seleção manual de perguntas: busca e filtro do banco.
+let selSearch = '';
+let selDeck = 'all';
+let selLimit = 20;
 
 const query = () => new URLSearchParams(location.search).get('partida') || '';
 const encode = encodeURIComponent;
@@ -136,7 +140,7 @@ function dashboard() {
 function setupConfig() {
   return '<section class="card stack"><h2>Configuração</h2><form class="stack" data-form="configure"><div class="fields"><label class="span">Nome da partida<input name="title" maxlength="80" required value="' + esc(game.title) + '"></label>'
     + '<label>Tempo por pergunta (segundos)<input type="number" name="duration" min="5" max="300" step="1" required value="' + game.duration + '"></label>'
-    + (game.baseMode === 'custom' ? '<label>Quantidade de perguntas<input type="number" name="count" min="1" max="200" required value="' + (game.count || 1) + '"></label>' : '')
+    + (game.manual && game.baseMode !== 'arena' ? '<label>Quantidade de perguntas<input type="number" name="count" min="1" max="200" required value="' + (game.count || 1) + '"></label>' : '')
     + (is(game.baseMode, 'live', 'custom') ? '<label>Classificação<select name="rankedBy"><option value="players">Individual</option><option value="teams"' + (game.rankedBy === 'teams' ? ' selected' : '') + '>Por equipes</option></select></label>' : '')
     + (!is(game.baseMode, 'custom', 'arena') ? '<label class="span">Deck de perguntas<select name="deck">' + deckOptions(game.deck, 'Todos os decks') + '</select></label>' : '')
     + '</div><div>' + button('Salvar configuração', 'submit') + '</div></form></section>';
@@ -193,15 +197,90 @@ function arenaEditor() {
     + '<div class="row">' + button('Adicionar etapa', 'stageAdd', 'small') + button('Salvar etapas', 'stageSave', 'primary small') + '</div></section>';
 }
 
+// Perguntas da partida: sorteio automático do deck ou escolha manual, na ordem definida pelo administrador.
+const shortId = id => String(id).split(':').pop().slice(0, 8);
+const planned = () => game.planned ?? 0;
+const selectionGap = () => planned() - game.custom.length;
+
+function selectionStatus() {
+  const gap = selectionGap();
+  if (!planned()) return game.baseMode === 'arena' ? 'Monte as etapas da Arena: a quantidade de perguntas é a soma das rodadas.' : 'Defina a quantidade de perguntas na configuração.';
+  const base = game.custom.length + ' de ' + planned() + ' selecionadas';
+  return gap > 0 ? base + '. Faltam ' + gap + '.' : gap < 0 ? base + '. Remova ' + -gap + ' para ficar com o número configurado.' : base + '. Seleção completa.';
+}
+
+function selectionList() {
+  if (!game.custom.length) return '<p class="muted">Nenhuma pergunta escolhida ainda. Escolha no banco abaixo.</p>';
+  return '<ol class="selection-list">' + game.custom.map((question, index) => '<li class="selection-item"><b class="selection-n">' + (index + 1) + '</b>'
+    + '<div class="seg"><strong>' + esc(question.prompt) + '</strong><span class="muted small-note">' + question.options.map((option, at) => (at === question.correct ? '✓ ' : '') + esc(option)).join(' · ') + '</span></div>'
+    + '<div class="row">' + (index ? button('Subir', 'selUp', 'small', index) : '') + (index < game.custom.length - 1 ? button('Descer', 'selDown', 'small', index) : '')
+    + button('Remover', 'selRemove', 'small danger', question.id) + '</div></li>').join('') + '</ol>';
+}
+
+function selectionBank() {
+  const term = nameKey(selSearch);
+  const chosen = new Set(game.custom.map(question => question.source || question.id));
+  const found = metadata.questions.filter(question => (selDeck === 'all' || (selDeck === 'none' ? !question.deck : question.deck === selDeck))
+    && (!term || nameKey(question.prompt + ' ' + question.options.join(' ')).includes(term)));
+  const shown = found.slice(0, selLimit);
+  const full = planned() > 0 && game.custom.length >= planned();
+  return '<div class="fields"><label>Filtrar por deck<select name="selDeck"><option value="all"' + (selDeck === 'all' ? ' selected' : '') + '>Todos os decks</option>'
+    + '<option value="none"' + (selDeck === 'none' ? ' selected' : '') + '>Sem deck</option>'
+    + decks().map(deck => '<option value="' + esc(deck.id) + '"' + (selDeck === deck.id ? ' selected' : '') + '>' + esc(deck.name) + ' (' + deck.count + ')</option>').join('') + '</select></label>'
+    + '<label>Buscar no banco<input name="selSearch" type="search" value="' + esc(selSearch) + '" placeholder="Parte da pergunta ou das alternativas"></label></div>'
+    + '<p class="muted small-note" aria-live="polite">' + found.length + ' de ' + metadata.questions.length + ' perguntas do banco' + (found.length > shown.length ? ', mostrando ' + shown.length : '') + '.</p>'
+    + (shown.length ? '<ul class="list bank-pick">' + shown.map(question => {
+      const taken = chosen.has(question.id);
+      return '<li class="list-item bank-row' + (taken ? ' is-taken' : '') + '"><div class="seg"><strong>' + esc(question.prompt) + '</strong>'
+        + '<span class="muted small-note">ID ' + esc(shortId(question.id)) + (question.deck ? ' · ' + esc(deckName(question.deck)) : '') + '</span>'
+        + '<span class="muted small-note">' + question.options.map((option, at) => (at === question.correct ? '✓ ' : '') + esc(option)).join(' · ') + '</span></div>'
+        + (taken ? '<span class="pill green">Escolhida</span>' : button('Escolher', 'selAdd', 'small' + (full ? '' : ' primary'), question.id)) + '</li>';
+    }).join('') + '</ul>' : '<p class="muted">Nenhuma pergunta encontrada.</p>')
+    + (found.length > shown.length ? '<div>' + button('Mostrar mais 20', 'selMore', 'small') + '</div>' : '');
+}
+
+function selectionCard() {
+  const custom = game.baseMode === 'custom';
+  if (!game.manual) {
+    return '<section class="card stack"><div><h2>Perguntas da partida</h2><p class="muted">Hoje as perguntas saem sorteadas ' + (game.deck ? 'do deck escolhido' : 'do banco') + '. Se preferir, escolha você mesmo quais perguntas serão usadas e em que ordem.</p></div>'
+      + '<div>' + button('Escolher as perguntas manualmente', 'manualOn', 'primary') + '</div></section>';
+  }
+  const gap = selectionGap();
+  return '<section class="card stack"><div class="row between"><h2>Perguntas da partida</h2><span class="pill' + (planned() && gap === 0 ? ' green' : ' rose') + '">' + game.custom.length + ' / ' + (planned() || '?') + '</span></div>'
+    + '<p class="selection-status' + (planned() && gap === 0 ? ' ok' : '') + '" role="status">' + esc(selectionStatus()) + '</p>'
+    + (custom ? '' : '<div>' + button('Voltar ao sorteio automático', 'manualOff', 'small') + '</div>')
+    + selectionList()
+    + (game.custom.length ? '<div>' + button('Limpar seleção', 'selClear', 'small danger') + '</div>' : '')
+    + '<hr class="rule"><h3>Banco de perguntas</h3>' + selectionBank()
+    + '<details class="more"><summary>Sortear de um deck ou digitar uma pergunta nova</summary><div class="stack">'
+    + (decks().length ? '<form class="stack" data-form="importDeck"><div class="fields"><label>Adicionar perguntas de um deck<select name="deck">' + deckOptions('', '') + '</select></label>'
+      + '<label>Quantidade (sorteadas)<input type="number" name="count" min="1" max="200" value="' + Math.max(1, Math.min(200 - game.custom.length, Math.max(1, gap) || 10)) + '"></label></div>'
+      + '<div>' + button('Adicionar do deck', 'submit') + '</div></form><hr class="rule">' : '')
+    + '<form class="stack" data-form="addCustom">' + questionFields()
+    + '<div>' + button('Adicionar pergunta', 'submit') + '</div></form></div></details></section>';
+}
+
 function setupMain() {
-  return '<div class="stack">' + setupConfig() + (game.baseMode === 'arena' ? arenaEditor() : '') + rosterEditor() + (game.baseMode === 'custom'
-    ? '<section class="card stack"><h2>Perguntas da partida</h2>'
-      + (decks().length ? '<form class="stack" data-form="importDeck"><div class="fields"><label>Adicionar perguntas de um deck<select name="deck">' + deckOptions('', '') + '</select></label>'
-        + '<label>Quantidade (sorteadas)<input type="number" name="count" min="1" max="200" value="' + Math.max(1, Math.min(200 - game.custom.length, game.count || 10)) + '"></label></div>'
-        + '<div>' + button('Adicionar do deck', 'submit') + '</div></form><hr class="rule">' : '')
-      + '<form class="stack" data-form="addCustom">' + questionFields()
-      + '<div>' + button('Adicionar pergunta', 'submit') + '</div></form><hr class="rule">' + questionList(game.custom, 'removeCustom') + '</section>'
-    : '') + '</div>';
+  return '<div class="stack">' + setupConfig() + (game.baseMode === 'arena' ? arenaEditor() : '') + rosterEditor() + selectionCard() + '</div>';
+}
+
+// "Iniciar quiz": com escolha manual, só libera quando a quantidade selecionada é exatamente a configurada.
+function startButton() {
+  if (game.manual && selectionGap() !== 0) {
+    return '<button type="button" disabled title="' + esc(selectionStatus()) + '">Iniciar quiz</button><p class="muted small-note">' + esc(selectionStatus()) + '</p>';
+  }
+  return button('Iniciar quiz', 'start', 'primary');
+}
+
+// Visibilidade do ranking: o público só vê pontos e classificação quando o administrador mostra.
+function rankingCard() {
+  const on = game.rankingVisible !== false;
+  return '<section class="card stack"><div class="row between"><h2>Visibilidade do ranking</h2><span class="pill ' + (on ? 'green' : 'rose') + '">' + (on ? 'Visível' : 'Oculto') + '</span></div>'
+    + '<div class="rank-toggle" role="group" aria-label="Visibilidade do ranking">'
+    + '<button type="button" data-action="rankHide" class="' + (on ? '' : 'is-active') + '" aria-pressed="' + !on + '">Hide ranking</button>'
+    + '<button type="button" data-action="rankShow" class="' + (on ? 'is-active' : '') + '" aria-pressed="' + on + '">Show ranking</button></div>'
+    + '<p class="muted small-note">' + (on ? 'O telão e os jogadores veem a classificação e os pontos acumulados.'
+      : 'O telão e os jogadores não recebem pontos nem classificação. Os pontos continuam sendo calculados e você os vê aqui.') + '</p></section>';
 }
 
 // Painel de sons (estilo instant buttons): cada botão toca no LED em até ~1 segundo.
@@ -244,13 +323,13 @@ function usageCard() {
 }
 
 function linksCard() {
-  return '<aside class="stack">' + previewCard() + (game.phase !== 'setup' ? soundBoard() : '') + '<section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
+  return '<aside class="stack">' + previewCard() + rankingCard() + (game.phase !== 'setup' ? soundBoard() : '') + '<section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
     + '<a class="button small" target="_blank" rel="noopener" href="' + address('jogador',game.id) + '">Abrir jogador</a>' + button('Copiar link dos jogadores', 'copy', 'small') + '</div>'
     + (metadata.current === game.id ? '<span class="pill green">Partida selecionada para acesso direto</span>' : '<p class="muted">Selecione esta partida para quem entra pelo endereço principal.</p>' + button('Selecionar para jogadores', 'select'))
     + (game.baseMode === 'easy' ? '<hr class="rule"><div class="qr-box">' + qr(game.id) + '<b>QR Code da partida</b></div>' : '')
     + '</section>'
     + (tab === 'setup' && game.phase === 'setup' ? '<section class="card stack"><h2>Controle ao vivo</h2><p class="muted">Ao iniciar, a apresentação aparece no LED.</p>'
-      + button('Iniciar quiz', 'start', 'primary') + '</section>' : '')
+      + startButton() + '</section>' : '')
     + (game.phase === 'setup' ? soundBoard() : '') + usageCard() + '</aside>';
 }
 
@@ -266,7 +345,7 @@ function releaseForm() {
   if (!(game.mode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready'))) return '';
   const deck = game.arena ? game.arena.stages[game.arena.stage]?.deck : game.deck;
   const available = metadata.questions.filter(question => !game.used.includes(question.id) && (!deck || question.deck === deck));
-  return '<form class="stack" data-form="release">' + (game.baseMode !== 'custom' && available.length
+  return '<form class="stack" data-form="release">' + (!game.manual && available.length
     ? '<label>Pergunta do banco<select name="question"><option value="">Próxima disponível</option>'
       + available.map(question => '<option value="' + question.id + '"' + (selectedQuestion === question.id ? ' selected' : '') + '>' + esc(question.prompt) + '</option>').join('')
       + '</select></label>' : '') + '<div>' + button('Liberar pergunta', 'submit', 'primary') + '</div></form>';
@@ -287,7 +366,7 @@ function replayCard() {
 
 function liveMain() {
   if (game.phase === 'setup') return '<section class="card stack"><h2>Pronto para começar?</h2><p class="muted">Finalize a preparação e libere a apresentação no LED.</p><div>'
-    + button('Iniciar quiz', 'start', 'primary') + '</div></section>';
+    + startButton() + '</div></section>';
   const round = game.round;
   const drawn = game.drawn.map(id => game.roster.find(person => person.id === id)).filter(Boolean);
   const controls = [game.scene === 'neutral' ? button('Voltar à cena da rodada', 'restore') : button('Exibir tela neutra', 'neutral')];
@@ -297,7 +376,7 @@ function liveMain() {
   const arena = game.arena;
   const stageDone = arena && arena.round >= (arena.stages[arena.stage]?.rounds || 0);
   const hasNextStage = arena && arena.stage + 1 < arena.total;
-  if (game.phase === 'revealed' && (game.baseMode !== 'custom' || game.roundNumber < game.count) && !stageDone) {
+  if (game.phase === 'revealed' && (!game.manual || game.roundNumber < game.custom.length) && !stageDone) {
     controls.unshift(button(game.mode === 'duel' ? 'Preparar próximo duelo' : 'Preparar próxima pergunta', 'next', 'primary'));
   }
   // Ações que não têm volta ficam separadas, longe de "Preparar próxima pergunta", e pedem confirmação.
@@ -491,7 +570,11 @@ async function handleForm(event) {
       Object.assign(metadata, result);
     } else {
       let payload = input;
-      if (action === 'configure') payload = { ...input, duration:Number(input.duration), count:Number(input.count) };
+      if (action === 'configure') {
+        payload = { ...input, duration:Number(input.duration) };
+        // Quantidade só existe com escolha manual de perguntas; sem o campo, não manda nada.
+        if ('count' in input) payload.count = Number(input.count);
+      }
       if (action === 'addCustom') payload = inputQuestion(data);
       if (action === 'importDeck') payload = { deck:input.deck, count:Number(input.count) };
       if (action === 'setDuration') payload = { duration:Number(input.duration) };
@@ -561,6 +644,7 @@ async function confirmAction(action, value) {
     resetPlayer: ['Liberar este perfil?', 'O aparelho atual perde o acesso e o perfil pode ser escolhido em outro dispositivo.', 'Liberar perfil', false],
     deleteDeck: ['Excluir o deck "' + deckName(value) + '"?', 'O deck e todas as perguntas dele serão excluídos. Isso não pode ser desfeito.', 'Excluir deck', true],
     cadastroRemove: ['Remover do cadastro?', 'O jogador e a foto saem do cadastro. As partidas que já usam esse jogador não mudam.', 'Remover', true],
+    selClear: ['Limpar a seleção?', 'As perguntas escolhidas saem da lista desta partida. O banco de perguntas não muda.', 'Limpar seleção', true],
     removeTeam: ['Remover a equipe?', 'Os jogadores dela ficam sem equipe.', 'Remover', true],
     close: ['Fechar as respostas agora?', 'Quem ainda não respondeu fica sem pontos nesta rodada.', 'Fechar respostas', false],
   }[action];
@@ -624,6 +708,43 @@ async function handleClick(event) {
     render();
     return;
   }
+  if (action === 'rankShow' || action === 'rankHide') {
+    if (await send('ranking', { visible:action === 'rankShow' })) inform(action === 'rankShow' ? 'Ranking visível no telão e nos jogadores.' : 'Ranking oculto do público.');
+    render();
+    return;
+  }
+  if (action === 'manualOn' || action === 'manualOff') {
+    if (await send('configure', { title:game.title, manual:action === 'manualOn', ...(action === 'manualOn' && game.baseMode !== 'arena' ? { count:game.count || 10 } : {}) })) {
+      inform(action === 'manualOn' ? 'Escolha manual ligada. Escolha as perguntas no banco.' : 'Voltou ao sorteio automático.');
+    }
+    render();
+    return;
+  }
+  if (['selAdd', 'selRemove', 'selUp', 'selDown'].includes(action)) {
+    const ids = game.custom.map(question => question.id);
+    if (action === 'selAdd') {
+      if (planned() && ids.length >= planned()) {
+        inform('A seleção já tem ' + planned() + ' pergunta' + (planned() === 1 ? '' : 's') + '. Remova uma antes de escolher outra.', true);
+        return;
+      }
+      ids.push(value);
+    }
+    if (action === 'selRemove') ids.splice(ids.indexOf(value), 1);
+    if (['selUp', 'selDown'].includes(action)) {
+      const from = Number(value);
+      const to = action === 'selUp' ? from - 1 : from + 1;
+      if (to < 0 || to >= ids.length) return;
+      [ids[from], ids[to]] = [ids[to], ids[from]];
+    }
+    await send('setSelection', { ids });
+    render();
+    return;
+  }
+  if (action === 'selMore') {
+    selLimit += 20;
+    render();
+    return;
+  }
   if (action === 'cadastroEdit' || action === 'cadastroCancel') {
     editingCadastro = action === 'cadastroEdit' ? value : '';
     render();
@@ -664,6 +785,8 @@ async function handleClick(event) {
     }
     if (action === 'deleteBank') {
       Object.assign(metadata, await api('admin/questions', { remove:value }));
+    } else if (action === 'selClear') {
+      if (!await send('setSelection', { ids:[] })) return;
     } else if (action === 'cadastroRemove') {
       Object.assign(metadata, await api('admin/cadastro', { remove:value }));
       if (editingCadastro === value) editingCadastro = '';
@@ -693,6 +816,11 @@ export function startAdmin(renderLed) {
       const field = event.target.dataset.field;
       stage[field] = field === 'rounds' ? Number(event.target.value) : event.target.value;
     }
+    if (event.target.name === 'selDeck') {
+      selDeck = event.target.value;
+      selLimit = 20;
+      render();
+    }
     if (event.target.name === 'bankDeck') {
       bankDeck = event.target.value;
       bankLimit = 40;
@@ -714,10 +842,13 @@ export function startAdmin(renderLed) {
       warning.textContent = clash ? 'Já existe "' + clash.name + '" no cadastro' + (field.dataset.dupCheck === 'game' ? '. Ao adicionar, o cadastro existente (com a foto salva) será usado.' : '. Use outro nome ou edite o jogador existente.') : '';
       return;
     }
-    if (!['bankSearch', 'cadastroSearch'].includes(field.name)) return;
+    if (!['bankSearch', 'cadastroSearch', 'selSearch'].includes(field.name)) return;
     if (field.name === 'bankSearch') {
       bankSearch = field.value;
       bankLimit = 40;
+    } else if (field.name === 'selSearch') {
+      selSearch = field.value;
+      selLimit = 20;
     } else {
       cadastroSearch = field.value;
     }
