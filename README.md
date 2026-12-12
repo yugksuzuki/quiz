@@ -63,15 +63,45 @@ O mesmo servidor roda como função da Vercel (`api/index.js`), com o banco no [
 
 As telas consultam o servidor a cada segundo, e cada consulta conta como uma execução de função na Vercel. Escolha para o banco Turso a mesma região das funções da Vercel para reduzir o atraso.
 
+## Decks e perguntas durante o jogo
+
+Em qualquer modo, no Controle ao vivo, o administrador pode a qualquer momento:
+
+- **Trocar de deck** ("Usar este deck"): as próximas perguntas saem do novo deck (ou de todos). Na Arena, vale para a etapa atual. Não muda a pergunta que já está aberta.
+- **Trazer uma pergunta de outro deck**: em "Liberar pergunta", escolha o deck, busque e libere uma pergunta específica. Ela não repete nesta partida. Na escolha manual, entra como extra e a lista planejada continua inteira.
+- **Sortear entre decks**: marque os decks e use "Sortear e liberar agora" (uma vez) ou "Sortear a cada pergunta" (fica ligado até desligar). O deck é sorteado com a mesma chance para cada um e, dentro dele, uma pergunta que ainda não saiu.
+
 ## Decks de perguntas
 
 O banco de perguntas é organizado em decks. Na aba **Banco de perguntas** do admin dá para criar e excluir decks, cadastrar perguntas em um deck e buscar perguntas. Na configuração da partida (Live, Cada um por si e X1) escolha o deck usado; as perguntas são sorteadas dele. No Customizado, use **Adicionar perguntas de um deck**.
 
-O deck **PERGUNTAS BÍBLICAS** (1061 perguntas) vem com o jogo e é carregado no banco no primeiro acesso ao admin. Se for excluído, não volta sozinho. Para gerar um deck a partir de um arquivo `.md` no mesmo formato:
+Vêm com o jogo, e são carregados no banco no primeiro acesso ao admin (se um for excluído, não volta sozinho):
+
+| Deck | Perguntas |
+| --- | --- |
+| PERGUNTAS BÍBLICAS | 1061 |
+| QUEM DISSE ISSO? (ACF) | 87 |
+| COMPLETE O VERSÍCULO (ACF) | 100 |
+| JUÍZES, REIS E PROFETAS (ACF) | 100 |
+| A IGREJA PRIMITIVA (ACF) | 100 |
+| PROFECIAS E APOCALIPSE (ACF) | 100 |
+| MULHERES DA BÍBLIA (ACF) | 99 |
+| GEOGRAFIA BÍBLICA (ACF) | 98 |
+| OBJETOS E SÍMBOLOS (ACF) | 100 |
+
+Para gerar um deck a partir de um arquivo `.md` no formato `Pergunta / ítens`:
 
 ```sh
 node scripts/import-deck.mjs perguntas.md worker/decks/nome-do-deck.json "NOME DO DECK"
 ```
+
+Os decks temáticos (ACF) vêm de arquivos no formato `N. Pergunta / a) b) c) d)` com a certa em **negrito**. Para converter uma pasta deles (o conversor tira a caixa alta da resposta certa, embaralha as alternativas com semente fixa, remove alternativas repetidas e pula perguntas cortadas):
+
+```sh
+node scripts/import-decks-md.mjs pasta-com-os-md worker/decks
+```
+
+Depois registre cada novo arquivo em `SEED_DECKS` (`worker/index.js`).
 
 ## Teste de carga
 

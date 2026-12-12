@@ -301,6 +301,27 @@ const setupActions = ['configure', 'setSelection', 'importDeck', 'addRegistered'
 
 export function control(game, body, bank, now, randomInt) {
   const { action } = body;
+  if (action === 'setDeck') {
+    // Troca o deck de onde saem as próximas perguntas, a qualquer momento (na Arena, o deck da etapa atual).
+    requireRule(!usesSelection(game), 'Com a escolha manual de perguntas o deck não é usado. Para trazer uma pergunta de outro deck, escolha-a ao liberar.');
+    const deck = textValue(body.deck, 64);
+    requireRule(!deck || bank.some(question => question.deck === deck), 'Esse deck não tem perguntas.', 404);
+    const current = stageOf(game);
+    if (current) current.deck = deck;
+    else game.deck = deck;
+    game.shuffleDecks = [];
+    return;
+  }
+  if (action === 'setDeckShuffle') {
+    // Sorteio de decks: a cada pergunta, sorteia um dos decks escolhidos (todos com a mesma chance) e uma pergunta dele.
+    requireRule(!usesSelection(game), 'Com a escolha manual de perguntas não há sorteio de decks.');
+    const decks = Array.isArray(body.decks) ? [...new Set(body.decks.map(String))] : [];
+    requireRule(decks.length === 0 || decks.length >= 2, 'Escolha pelo menos 2 decks para sortear entre eles.', 400);
+    requireRule(decks.length <= 30, 'Escolha no máximo 30 decks.', 400);
+    for (const id of decks) requireRule(bank.some(question => question.deck === id), 'Um dos decks escolhidos não tem perguntas.', 404);
+    game.shuffleDecks = decks;
+    return;
+  }
   if (action === 'ranking') {
     // Mostrar ou ocultar o ranking ao público: vale em qualquer fase e não mexe em nenhum ponto.
     requireRule(typeof body.visible === 'boolean', 'Informe se o ranking fica visível.', 400);
@@ -380,27 +401,59 @@ export function control(game, body, bank, now, randomInt) {
     }
     case 'release': {
       requireRule((mode === 'duel' ? ['draw'] : ['intro', 'ready']).includes(phase), 'Prepare a rodada antes de liberar a pergunta.');
-      requireRule(!usesSelection(game) || game.roundNumber < game.custom.length, 'Todas as perguntas configuradas já foram exibidas.');
       requireRule(!stage || game.stageRound < stage.rounds, 'Esta etapa terminou. Avance para a próxima etapa.');
       // Quem responde: X1, os dois sorteados; Todos por um, um integrante da equipe da vez; demais, todos.
       const turn = mode === 'squad' ? turnOf(game) : null;
       requireRule(mode !== 'squad' || turn, 'Cadastre jogadores nas equipes.');
       const eligible = mode === 'duel' ? game.drawn : turn ? [turn.player] : game.players.map(person => person.id);
       requireRule(eligible.length, 'Aguarde a entrada de pelo menos um jogador.');
-      const source = usesSelection(game) ? game.custom : deckPool(game, bank);
-      let available = source.filter(question => !game.used.includes(question.id));
-      if (!available.length && !usesSelection(game)) {
-        game.used = [];
-        available = source;
+      const planned = usesSelection(game);
+      // A pergunta vem de (1) uma escolha direta do administrador, de qualquer deck; (2) um sorteio entre decks,
+      // pedido agora ou ligado na partida; (3) a próxima da lista escolhida; ou (4) o sorteio no deck da partida.
+      let question;
+      let extra = false;
+      if (body.question) {
+        const chosen = bank.find(item => item.id === body.question) || game.custom.find(item => item.id === body.question);
+        requireRule(chosen, 'Pergunta não encontrada. Atualize a lista e escolha de novo.', 404);
+        requireRule(!game.used.includes(chosen.id), 'Esta pergunta já foi usada nesta partida.');
+        question = chosen;
+        // Na escolha manual, uma pergunta que não está na lista entra como extra: não gasta nenhuma das planejadas.
+        extra = planned && !game.custom.some(item => item.id === chosen.id);
+      } else {
+        const oneShot = Array.isArray(body.decks) && body.decks.length ? [...new Set(body.decks.map(String))] : null;
+        const decks = oneShot || (!planned && game.shuffleDecks?.length ? game.shuffleDecks : null);
+        if (decks) {
+          for (const id of decks) requireRule(bank.some(item => item.id && item.deck === id), 'Um dos decks sorteados não tem perguntas.', 404);
+          let pools = decks.map(id => bank.filter(item => item.deck === id && !game.used.includes(item.id))).filter(list => list.length);
+          if (!pools.length) {
+            // Todas as perguntas desses decks já saíram: recomeça a contagem deles.
+            const gone = new Set(bank.filter(item => decks.includes(item.deck)).map(item => item.id));
+            game.used = game.used.filter(id => !gone.has(id));
+            pools = decks.map(id => bank.filter(item => item.deck === id)).filter(list => list.length);
+          }
+          const pool = pools[randomInt(pools.length)];
+          question = pool[randomInt(pool.length)];
+          extra = planned;
+        } else if (planned) {
+          requireRule(game.roundNumber - (game.bonus || 0) < game.custom.length, 'Todas as perguntas configuradas já foram exibidas.');
+          // Seleção manual: sempre a próxima da ordem definida pelo administrador (nada é sorteado nem trocado).
+          question = game.custom.find(item => !game.used.includes(item.id));
+          requireRule(question, 'Todas as perguntas configuradas já foram exibidas.');
+        } else {
+          const source = deckPool(game, bank);
+          let available = source.filter(item => !game.used.includes(item.id));
+          if (!available.length) {
+            game.used = [];
+            available = source;
+          }
+          requireRule(available.length, 'As perguntas acabaram. Cadastre novas perguntas no banco ou encerre a partida.');
+          question = available[randomInt(available.length)];
+        }
       }
-      requireRule(available.length, 'As perguntas acabaram. Cadastre novas perguntas no banco ou encerre a partida.');
-      // Customizado segue a ordem cadastrada; nos modos do banco a próxima pergunta é sorteada.
-      // Seleção manual: sempre a próxima da ordem definida pelo administrador (nada é sorteado nem trocado).
-      const question = usesSelection(game) ? available[0]
-        : available.find(question => question.id === body.question) || available[randomInt(available.length)];
       game.used.push(question.id);
       game.roundNumber++;
-      if (stage) game.stageRound++;
+      if (extra) game.bonus = (game.bonus || 0) + 1;
+      else if (stage) game.stageRound++;
       if (turn) game.captains[turn.team] = (game.captains[turn.team] || 0) + 1;
       game.round = {
         id: crypto.randomUUID(), question, start: now, deadline: now + game.duration * 1000, limit: game.duration * 1000,
@@ -453,7 +506,7 @@ export function control(game, body, bank, now, randomInt) {
     }
     case 'next':
       requireRule(phase === 'revealed', 'Libere o resultado para preparar a próxima rodada.');
-      requireRule(!usesSelection(game) || game.roundNumber < game.custom.length, 'Todas as perguntas configuradas já foram exibidas.');
+      requireRule(!usesSelection(game) || game.roundNumber - (game.bonus || 0) < game.custom.length, 'Todas as perguntas configuradas já foram exibidas.');
       requireRule(!stage || game.stageRound < stage.rounds,
         game.stage + 1 < (game.stages?.length || 0) ? 'Esta etapa terminou. Avance para a próxima etapa.' : 'Esta foi a última rodada da Arena. Encerre a partida.');
       if (mode === 'squad') game.turn++;
@@ -635,6 +688,9 @@ export function snapshot(game, role, token, now) {
   if (admin) Object.assign(view, {
     duration: game.duration, count: game.count, pair: game.pair, custom: game.custom, used: game.used, deck: game.deck || '',
     manual: usesSelection(game), planned: plannedCount(game),
+    // Decks: o da partida (na Arena, o da etapa atual), o sorteio entre decks e as perguntas extras já liberadas.
+    shuffleDecks: game.shuffleDecks || [], bonus: game.bonus || 0,
   });
+  if (admin) view.deck = deckFor(game) || '';
   return view;
 }

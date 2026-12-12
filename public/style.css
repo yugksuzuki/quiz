@@ -508,3 +508,8 @@ button.danger-solid:hover:not(:disabled) { background:#ef4a6d; border-color:#ef4
 details.more { border:1px dashed var(--line); border-radius:12px; padding:.6rem .85rem; }
 details.more summary { cursor:pointer; font-weight:700; color:var(--muted); }
 details.more[open] summary { margin-bottom:.75rem; }
+
+/* ===== Admin: decks durante o jogo ===== */
+.deck-pick { max-height:220px; }
+.deck-pick .pick small { font-size:.75rem; }
+.deck-switch select { width:100%; }

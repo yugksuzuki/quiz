@@ -19,6 +19,11 @@ let editingCadastro = '';
 let selSearch = '';
 let selDeck = 'all';
 let selLimit = 20;
+// Liberar pergunta: de qual deck listar, busca e decks marcados para o sorteio.
+let releaseDeck = '';
+let releaseSearch = '';
+let shuffleSel = null;
+let deckNowSel = null;
 
 const query = () => new URLSearchParams(location.search).get('partida') || '';
 const encode = encodeURIComponent;
@@ -341,14 +346,62 @@ function drawForm() {
     + '<div>' + button('Sortear jogadores', 'submit', 'primary') + '</div></form>';
 }
 
+const canRelease = () => game.baseMode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready');
+const unused = question => !game.used.includes(question.id);
+
+// Liberar pergunta: pelo sorteio da partida, a próxima da lista escolhida, ou uma pergunta específica de QUALQUER deck.
 function releaseForm() {
-  if (!(game.mode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready'))) return '';
-  const deck = game.arena ? game.arena.stages[game.arena.stage]?.deck : game.deck;
-  const available = metadata.questions.filter(question => !game.used.includes(question.id) && (!deck || question.deck === deck));
-  return '<form class="stack" data-form="release">' + (!game.manual && available.length
-    ? '<label>Pergunta do banco<select name="question"><option value="">Próxima disponível</option>'
-      + available.map(question => '<option value="' + question.id + '"' + (selectedQuestion === question.id ? ' selected' : '') + '>' + esc(question.prompt) + '</option>').join('')
-      + '</select></label>' : '') + '<div>' + button('Liberar pergunta', 'submit', 'primary') + '</div></form>';
+  if (!canRelease()) return '';
+  const shuffling = game.shuffleDecks.length > 0;
+  const scope = releaseDeck || (game.manual || shuffling ? 'all' : game.deck || 'all');
+  const term = nameKey(releaseSearch);
+  const found = metadata.questions.filter(question => unused(question) && (scope === 'all' || question.deck === scope)
+    && (!term || nameKey(question.prompt).includes(term)));
+  const shown = found.slice(0, 200);
+  const auto = game.manual ? 'Próxima da lista escolhida' : game.shuffleDecks.length ? 'Sorteio entre os decks escolhidos' : 'Sorteio' + (game.deck ? ' no deck atual' : ' em todos os decks');
+  return '<form class="stack" data-form="release"><div class="fields"><label>Pergunta de qual deck?<select name="releaseDeck"><option value=""' + (releaseDeck === '' ? ' selected' : '') + '>'
+    + (game.manual || shuffling ? 'Todos os decks' : game.deck ? 'Deck atual (' + esc(deckName(game.deck)) + ')' : 'Todos os decks') + '</option>'
+    + ((!game.manual && !shuffling && game.deck) ? '<option value="all"' + (releaseDeck === 'all' ? ' selected' : '') + '>Todos os decks</option>' : '')
+    + decks().map(deck => '<option value="' + esc(deck.id) + '"' + (releaseDeck === deck.id ? ' selected' : '') + '>' + esc(deck.name) + '</option>').join('') + '</select></label>'
+    + '<label>Buscar pergunta<input name="releaseSearch" type="search" value="' + esc(releaseSearch) + '" placeholder="Parte da pergunta"></label>'
+    + '<label class="span">Pergunta<select name="question"><option value="">' + esc(auto) + '</option>'
+    + shown.map(question => '<option value="' + esc(question.id) + '"' + (selectedQuestion === question.id ? ' selected' : '') + '>' + esc(question.prompt)
+      + (scope === 'all' && question.deck ? ' · ' + esc(deckName(question.deck)) : '') + '</option>').join('') + '</select></label></div>'
+    + (found.length > shown.length ? '<p class="muted small-note">Mostrando 200 de ' + found.length + ' perguntas. Use a busca para achar a que você quer.</p>' : '')
+    + (game.manual ? '<p class="muted small-note">Uma pergunta que não está na lista entra como extra: não gasta nenhuma das perguntas escolhidas.</p>' : '')
+    + '<div>' + button('Liberar pergunta', 'submit', 'primary') + '</div></form>';
+}
+
+// Decks durante o jogo: trocar de deck, sortear entre decks, ou trazer uma pergunta de outro deck (no formulário acima).
+function decksCard() {
+  if (game.phase === 'final' || game.phase === 'setup') return '';
+  const total = id => metadata.questions.filter(question => question.deck === id).length;
+  const left = id => metadata.questions.filter(question => question.deck === id && unused(question)).length;
+  const shuffling = game.shuffleDecks.length > 0;
+  const status = game.manual ? 'Escolha manual ativa: as perguntas saem na ordem da lista.'
+    : shuffling ? 'Sorteando entre: ' + game.shuffleDecks.map(deckName).join(', ') + '.'
+    : game.deck ? 'Deck atual: ' + deckName(game.deck) + ' (' + left(game.deck) + ' de ' + total(game.deck) + ' ainda não saíram).' : 'Todos os decks (sorteio geral).';
+  if (game.manual) {
+    return '<section class="card stack"><div class="row between"><h2>Decks e perguntas</h2><span class="pill">Escolha manual</span></div>'
+      + '<p class="muted">' + esc(status) + ' Para trazer uma pergunta de outro deck, escolha-a no formulário "Liberar pergunta". Ela entra como extra e a lista continua inteira.</p>'
+      + (canRelease() ? shuffleBlock(true) : '') + '</section>';
+  }
+  const pick = shuffleSel ?? new Set(shuffling ? game.shuffleDecks : decks().map(deck => deck.id));
+  return '<section class="card stack"><div class="row between"><h2>Decks e perguntas</h2><span class="pill' + (shuffling ? ' rose' : '') + '">' + (shuffling ? 'Sorteio de decks' : 'Deck fixo') + '</span></div>'
+    + '<p class="muted">' + esc(status) + ' Você pode mudar a qualquer momento: vale a partir da próxima pergunta.</p>'
+    + '<div class="row deck-switch"><label class="grow">Trocar de deck<select name="deckNow"><option value="">Todos os decks</option>'
+    + decks().map(deck => '<option value="' + esc(deck.id) + '"' + ((deckNowSel ?? (shuffling ? '' : game.deck)) === deck.id ? ' selected' : '') + '>' + esc(deck.name) + ' (' + left(deck.id) + '/' + total(deck.id) + ')</option>').join('') + '</select></label>'
+    + '<div class="self-end">' + button('Usar este deck', 'deckUse', 'primary') + '</div></div>'
+    + '<hr class="rule">' + shuffleBlock(false, pick) + '</section>';
+}
+
+function shuffleBlock(manual, pick = null) {
+  const chosen = pick ?? shuffleSel ?? new Set(decks().map(deck => deck.id));
+  const shuffling = game.shuffleDecks.length > 0;
+  return '<div class="stack"><strong>Sortear entre decks</strong><p class="muted small-note">Sorteia um dos decks marcados (todos com a mesma chance) e, dentro dele, uma pergunta que ainda não saiu.</p>'
+    + '<div class="pick-list deck-pick">' + decks().map(deck => '<label class="pick"><input type="checkbox" name="shuffleDeck" value="' + esc(deck.id) + '"' + (chosen.has(deck.id) ? ' checked' : '') + '><span><strong>' + esc(deck.name) + '</strong><small class="muted">' + deck.count + ' perguntas</small></span></label>').join('') + '</div>'
+    + '<div class="row">' + (canRelease() ? button('Sortear e liberar agora', 'shuffleNow', 'primary') : '<span class="muted small-note">Para sortear agora, prepare a rodada.</span>')
+    + (manual ? '' : shuffling ? button('Desligar o sorteio de decks', 'shuffleOff') : button('Sortear a cada pergunta', 'shuffleOn')) + '</div></div>';
 }
 
 // Após o encerramento: começar outra partida em outro modo, reaproveitando equipes e jogadores.
@@ -376,7 +429,7 @@ function liveMain() {
   const arena = game.arena;
   const stageDone = arena && arena.round >= (arena.stages[arena.stage]?.rounds || 0);
   const hasNextStage = arena && arena.stage + 1 < arena.total;
-  if (game.phase === 'revealed' && (!game.manual || game.roundNumber < game.custom.length) && !stageDone) {
+  if (game.phase === 'revealed' && (!game.manual || game.roundNumber - game.bonus < game.custom.length) && !stageDone) {
     controls.unshift(button(game.mode === 'duel' ? 'Preparar próximo duelo' : 'Preparar próxima pergunta', 'next', 'primary'));
   }
   // Ações que não têm volta ficam separadas, longe de "Preparar próxima pergunta", e pedem confirmação.
@@ -410,6 +463,7 @@ function liveMain() {
     + (drawn.length ? '<div class="row">' + drawn.map(person => '<span class="pill">' + esc(person.name) + ' · ' + esc(teamName(game,person.team)) + '</span>').join('') + '</div>' : '')
     + releaseForm() + '<div class="row">' + controls.join('') + '</div>' + (timing ? '<hr class="rule">' + timing : '')
     + (critical.length ? '<div class="critical-zone"><span class="critical-label">Ações sem volta</span><div class="row">' + critical.join('') + '</div></div>' : '') + '</section>'
+    + decksCard()
     + (round ? '<section class="card stack"><div class="row between"><span class="font-semibold text-team-a">Rodada ' + game.roundNumber + '</span><span class="pill">'
       + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
       + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
@@ -708,6 +762,31 @@ async function handleClick(event) {
     render();
     return;
   }
+  if (action === 'deckUse') {
+    const deck = app.querySelector('[name=deckNow]').value;
+    deckNowSel = null;
+    if (await send('setDeck', { deck })) inform(deck ? 'Deck trocado para ' + deckName(deck) + '. Vale a partir da próxima pergunta.' : 'Agora as perguntas saem de todos os decks.');
+    render();
+    return;
+  }
+  if (['shuffleOn', 'shuffleOff', 'shuffleNow'].includes(action)) {
+    const picked = [...app.querySelectorAll('[name=shuffleDeck]:checked')].map(box => box.value);
+    shuffleSel = new Set(picked);
+    if (action !== 'shuffleOff' && picked.length < 2) {
+      inform('Marque pelo menos 2 decks para sortear entre eles.', true);
+      return;
+    }
+    if (action === 'shuffleNow') {
+      if (await send('release', { decks:picked })) {
+        const asked = metadata.questions.find(question => question.prompt === game.round?.prompt);
+        inform('Pergunta sorteada' + (asked?.deck ? ' do deck ' + deckName(asked.deck) : '') + '.');
+      }
+    } else if (await send('setDeckShuffle', { decks:action === 'shuffleOn' ? picked : [] })) {
+      inform(action === 'shuffleOn' ? 'A cada pergunta, o deck será sorteado entre os ' + picked.length + ' marcados.' : 'Sorteio de decks desligado.');
+    }
+    render();
+    return;
+  }
   if (action === 'rankShow' || action === 'rankHide') {
     if (await send('ranking', { visible:action === 'rankShow' })) inform(action === 'rankShow' ? 'Ranking visível no telão e nos jogadores.' : 'Ranking oculto do público.');
     render();
@@ -816,6 +895,13 @@ export function startAdmin(renderLed) {
       const field = event.target.dataset.field;
       stage[field] = field === 'rounds' ? Number(event.target.value) : event.target.value;
     }
+    if (event.target.name === 'releaseDeck') {
+      releaseDeck = event.target.value;
+      selectedQuestion = '';
+      render();
+    }
+    if (event.target.name === 'deckNow') deckNowSel = event.target.value;
+    if (event.target.name === 'shuffleDeck') shuffleSel = new Set([...app.querySelectorAll('[name=shuffleDeck]:checked')].map(box => box.value));
     if (event.target.name === 'selDeck') {
       selDeck = event.target.value;
       selLimit = 20;
@@ -842,13 +928,15 @@ export function startAdmin(renderLed) {
       warning.textContent = clash ? 'Já existe "' + clash.name + '" no cadastro' + (field.dataset.dupCheck === 'game' ? '. Ao adicionar, o cadastro existente (com a foto salva) será usado.' : '. Use outro nome ou edite o jogador existente.') : '';
       return;
     }
-    if (!['bankSearch', 'cadastroSearch', 'selSearch'].includes(field.name)) return;
+    if (!['bankSearch', 'cadastroSearch', 'selSearch', 'releaseSearch'].includes(field.name)) return;
     if (field.name === 'bankSearch') {
       bankSearch = field.value;
       bankLimit = 40;
     } else if (field.name === 'selSearch') {
       selSearch = field.value;
       selLimit = 20;
+    } else if (field.name === 'releaseSearch') {
+      releaseSearch = field.value;
     } else {
       cadastroSearch = field.value;
     }

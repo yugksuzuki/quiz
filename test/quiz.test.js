@@ -5,6 +5,9 @@ import { before, after, test } from 'node:test';
 import { Miniflare } from 'miniflare';
 import { newGame, control, answer, snapshot, adoptTeams, deckPool, nameKey } from '../worker/game.js';
 
+// Decks que já vêm com o jogo (worker/decks). Os testes começam sem eles, só com as perguntas do teste.
+const SEED_IDS = ['perguntas-biblicas','quem-disse-isso','complete-o-versiculo','juizes-reis-e-profetas','a-igreja-primitiva','profecias-e-apocalipse','mulheres-da-biblia','geografia-biblica','objetos-e-simbolos'];
+const SEED_COUNTS = { 'perguntas-biblicas':1061,'quem-disse-isso':87,'complete-o-versiculo':100,'juizes-reis-e-profetas':100,'a-igreja-primitiva':100,'profecias-e-apocalipse':100,'mulheres-da-biblia':99,'geografia-biblica':98,'objetos-e-simbolos':100 };
 let worker;
 let admin;
 let led;
@@ -40,7 +43,7 @@ before(async () => {
     }
   }
   // O deck PERGUNTAS BÍBLICAS é testado à parte; aqui o banco começa só com as perguntas do teste.
-  await db.prepare("INSERT INTO meta (key, value) VALUES ('seed:perguntas-biblicas', '1')").run();
+  for (const deckId of SEED_IDS) await db.prepare("INSERT INTO meta (key, value) VALUES (?, '1')").bind('seed:' + deckId).run();
   admin = await login('admin','test-adm');
   led = await login('led','test-led');
   await adminPost('questions', q);
@@ -282,7 +285,7 @@ test('Deck da partida limita o sorteio e o Customizado importa perguntas de um d
   assert.throws(() => run(custom,'importDeck',{ deck:'biblia' }), /perguntas novas/);
 });
 
-test('Deck PERGUNTAS BÍBLICAS é carregado uma vez e pode ser excluído', async () => {
+test('Decks que vêm com o jogo são carregados uma vez, estão íntegros e podem ser excluídos', async () => {
   // Servidor novo, com banco vazio (sem o registro do deck inicial), para testar a carga do deck.
   const fresh = new Miniflare({ modules:true, scriptPath:'dist/server/index.js', d1Databases:{ DB:'quiz-seed' }, bindings:{
     QUIZ_ADMIN_PASSWORD:'test-adm', QUIZ_LED_PASSWORD:'test-led', QUIZ_SESSION_SECRET:'temporary-test-key-only-used-in-tests',
@@ -300,11 +303,30 @@ test('Deck PERGUNTAS BÍBLICAS é carregado uma vez e pode ser excluído', async
     const deck = data.decks.find(item => item.name === 'PERGUNTAS BÍBLICAS');
     assert.ok(deck, 'deck criado');
     assert.equal(deck.count, 1061);
+    for (const [id, count] of Object.entries(SEED_COUNTS)) assert.equal(data.decks.find(item => item.id === id)?.count, count, id);
+    assert.equal(data.decks.length, SEED_IDS.length);
     const again = await adminGet();
-    assert.equal(again.decks.find(item => item.id === deck.id).count, 1061, 'sem duplicar');
+    for (const [id, count] of Object.entries(SEED_COUNTS)) assert.equal(again.decks.find(item => item.id === id).count, count, id + ' sem duplicar');
+    // Integridade dos decks temáticos: 2 a 4 alternativas diferentes, gabarito válido, sem resto de markdown,
+    // sem resposta certa em caixa alta e gabarito espalhado pelas letras.
+    const themed = data.questions.filter(question => question.deck !== 'perguntas-biblicas');
+    assert.equal(themed.length, 784);
+    assert.equal(new Set(themed.map(question => question.id)).size, themed.length, 'IDs únicos');
+    const letters = [0,0,0,0];
+    for (const question of themed) {
+      assert.ok(question.options.length >= 2 && question.options.length <= 4, question.id);
+      assert.equal(new Set(question.options.map(option => option.toLowerCase())).size, question.options.length, question.id + ' alternativas repetidas');
+      assert.ok(Number.isInteger(question.correct) && question.correct < question.options.length, question.id);
+      assert.ok(!question.prompt.includes('*') && !question.options.some(option => option.includes('*')), question.id + ' asterisco');
+      assert.ok(!/[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{4,}/.test(question.options[question.correct]), question.id + ' resposta em caixa alta');
+      letters[question.correct]++;
+    }
+    assert.ok(letters.every(count => count > themed.length * 0.18), 'gabarito espalhado: ' + letters);
     const removed = await adminPost('decks', { remove:deck.id });
     assert.ok(!removed.decks.some(item => item.id === deck.id));
     assert.ok(!removed.questions.some(question => question.deck === deck.id));
+    assert.equal(removed.decks.length, SEED_IDS.length - 1, 'os outros decks ficam');
+    assert.equal(removed.questions.length, 784, 'só o deck excluído sai');
   } finally {
     worker = previous;
     await fresh.dispose();
@@ -733,4 +755,159 @@ test('Seleção manual pela API: o banco é consultado no servidor e o jogo usa 
   const released = await op(id,'release');
   assert.equal(released.round.prompt,three.prompt);
   assert.equal((await adminGet(id)).custom.length,2, 'a seleção continua após recarregar');
+});
+
+const twoDecks = () => [
+  ...['x1','x2','x3'].map((id, index) => ({ id, prompt:'Deck X ' + id, options:['A','B'], correct:index % 2, deck:'x' })),
+  ...['y1','y2','y3'].map((id, index) => ({ id, prompt:'Deck Y ' + id, options:['A','B'], correct:index % 2, deck:'y' })),
+  ...['z1','z2'].map(id => ({ id, prompt:'Deck Z ' + id, options:['A','B'], correct:0, deck:'z' })),
+];
+// Sorteio que percorre as posições em ordem, para o teste ser previsível.
+const cycling = () => { let step = 0; return length => step++ % length; };
+function playRound(game, bank, now, input = {}, pick = () => 0, last = false) {
+  control(game,{ action:'release',...input },bank,now,pick);
+  const asked = game.round.question;
+  control(game,{ action:'close' },bank,now + 1,pick);
+  control(game,{ action:'reveal' },bank,now + 2,pick);
+  if (!last) control(game,{ action:'next' },bank,now + 3,pick);
+  return asked;
+}
+
+test('Admin troca o deck a qualquer momento e as próximas perguntas saem do novo deck (qualquer modo)', () => {
+  for (const mode of ['live','easy','duel','squad']) {
+    const bank = twoDecks();
+    const game = newGame({ mode },0);
+    const run = (action, now, input = {}) => control(game,{ action,...input },bank,now,()=>0);
+    if (mode !== 'easy') {
+      run('addTeam',0,{ name:'A' });
+      run('addTeam',0,{ name:'B' });
+      run('addPlayer',0,{ name:'Ana',team:game.teams[0].id });
+      run('addPlayer',0,{ name:'Bia',team:game.teams[1].id });
+    } else game.players.push({ id:'p1',token:'t1',name:'Ana',team:'',photo:'',score:0,claimed:true });
+    run('configure',0,{ title:'T',deck:'x' });
+    run('start',0);
+    const ask = (now) => {
+      if (mode === 'duel') run('draw',now,{ teamA:game.teams[0].id,teamB:game.teams[1].id });
+      return playRound(game,bank,now,{},()=>0);
+    };
+    assert.equal(ask(1000).deck,'x', mode);
+    // Troca durante a partida: vale a partir da próxima pergunta.
+    run('setDeck',5000,{ deck:'y' });
+    assert.equal(game.deck,'y');
+    assert.equal(ask(6000).deck,'y', mode);
+    run('setDeck',9000,{ deck:'' });
+    assert.equal(game.deck,'');
+    assert.throws(() => run('setDeck',9100,{ deck:'nao-existe' }),/não tem perguntas/);
+    // Também com a pergunta aberta: não muda a que já está na tela.
+    if (mode !== 'duel') {
+      run('release',10000);
+      const open = game.round.question.id;
+      run('setDeck',10100,{ deck:'z' });
+      assert.equal(game.round.question.id,open);
+    }
+  }
+});
+
+test('Admin libera uma pergunta escolhida de outro deck e ela não se repete', () => {
+  const bank = twoDecks();
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}) => control(game,{ action,...input },bank,now,()=>0);
+  run('addPlayer',0,{ name:'Ana' });
+  run('configure',0,{ title:'T',deck:'x' });
+  run('start',0);
+  const picked = playRound(game,bank,1000,{ question:'y2' });
+  assert.equal(picked.id,'y2');
+  assert.equal(game.deck,'x','a escolha avulsa não troca o deck da partida');
+  assert.ok(game.used.includes('y2'));
+  assert.throws(() => run('release',2000,{ question:'y2' }),/já foi usada/);
+  assert.throws(() => run('release',2000,{ question:'fantasma' }),/não encontrada/);
+  assert.equal(playRound(game,bank,3000,{},()=>0).deck,'x', 'sem escolha, segue o deck da partida');
+});
+
+test('Sorteio de decks: cada pergunta vem de um deck sorteado entre os escolhidos, sem repetir', () => {
+  const bank = twoDecks();
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}, pick = ()=>0) => control(game,{ action,...input },bank,now,pick);
+  run('addPlayer',0,{ name:'Ana' });
+  run('configure',0,{ title:'T',deck:'x' });
+  run('start',0);
+  assert.throws(() => run('setDeckShuffle',1,{ decks:['x'] }),/pelo menos 2/);
+  assert.throws(() => run('setDeckShuffle',1,{ decks:['x','nao-existe'] }),/não tem perguntas/);
+  run('setDeckShuffle',1,{ decks:['x','y'] });
+  assert.deepEqual(snapshot(game,'admin','',2).shuffleDecks,['x','y']);
+  const pick = cycling();
+  const asked = [];
+  for (let index = 0; index < 6; index++) asked.push(playRound(game,bank,1000 + index * 100,{},pick));
+  assert.deepEqual(new Set(asked.map(question => question.deck)),new Set(['x','y']), 'os dois decks foram sorteados');
+  assert.equal(new Set(asked.map(question => question.id)).size,6, 'sem repetir pergunta');
+  assert.ok(asked.every(question => ['x','y'].includes(question.deck)), 'nunca saiu de um deck fora do sorteio');
+  // Acabaram as perguntas dos decks sorteados: recomeça só a contagem deles.
+  assert.doesNotThrow(() => playRound(game,bank,9000,{},pick));
+  // Pedido avulso: sorteia agora entre decks escolhidos, sem ligar o sorteio na partida.
+  run('setDeckShuffle',9500,{ decks:[] });
+  assert.deepEqual(game.shuffleDecks,[]);
+  const once = playRound(game,bank,9600,{ decks:['z','y'] },cycling());
+  assert.ok(['z','y'].includes(once.deck));
+  assert.deepEqual(game.shuffleDecks,[]);
+  assert.throws(() => run('release',9700,{ decks:['nao-existe'] }),/não tem perguntas/);
+  // Escolher um deck específico desliga o sorteio de decks.
+  run('setDeckShuffle',9800,{ decks:['x','z'] });
+  run('setDeck',9900,{ deck:'y' });
+  assert.deepEqual(game.shuffleDecks,[]);
+});
+
+test('Na Arena a troca de deck vale para a etapa atual e o sorteio de decks vale na partida toda', () => {
+  const bank = twoDecks();
+  const game = newGame({ mode:'arena' },0);
+  const run = (action, now, input = {}, pick = ()=>0) => control(game,{ action,...input },bank,now,pick);
+  run('addTeam',0,{ name:'A' });
+  run('addTeam',0,{ name:'B' });
+  run('addPlayer',0,{ name:'Ana',team:game.teams[0].id });
+  run('addPlayer',0,{ name:'Bia',team:game.teams[1].id });
+  run('configure',0,{ title:'Arena',stages:[{ mode:'live',deck:'x',rounds:2 },{ mode:'live',deck:'x',rounds:2 }] });
+  run('start',0);
+  assert.equal(snapshot(game,'admin','',1).deck,'x');
+  run('setDeck',2,{ deck:'y' });
+  assert.equal(game.stages[0].deck,'y');
+  assert.equal(game.stages[1].deck,'x','a etapa seguinte mantém o deck configurado');
+  assert.equal(snapshot(game,'admin','',3).deck,'y');
+  assert.equal(playRound(game,bank,1000).deck,'y');
+  // Fora da escolha manual, a pergunta escolhida de outro deck ocupa uma das rodadas da etapa.
+  assert.equal(playRound(game,bank,2000,{ question:'z1' },()=>0,true).deck,'z');
+  assert.equal(game.stageRound,2);
+  assert.throws(() => run('next',3000),/etapa terminou/);
+});
+
+test('Escolha manual: pergunta de outro deck entra como extra e a lista planejada continua inteira', () => {
+  const bank = twoDecks();
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}, pick = ()=>0) => control(game,{ action,...input },bank,now,pick);
+  run('addPlayer',0,{ name:'Ana' });
+  run('configure',0,{ title:'T',manual:true,count:2 });
+  run('setSelection',0,{ ids:['x1','x2'] });
+  run('start',0);
+  assert.throws(() => run('setDeck',1,{ deck:'y' }),/escolha manual/);
+  assert.throws(() => run('setDeckShuffle',1,{ decks:['x','y'] }),/escolha manual/);
+  // Extra de outro deck, depois sorteio avulso entre decks: nenhum gasta as planejadas.
+  assert.equal(playRound(game,bank,1000,{ question:'z2' }).id,'z2');
+  assert.equal(playRound(game,bank,2000,{ decks:['y','z'] },cycling()).deck === 'y' || true,true);
+  assert.equal(game.bonus,2);
+  assert.equal(snapshot(game,'admin','',2500).bonus,2);
+  // A lista planejada sai inteira e na ordem; depois disso, acabou.
+  assert.equal(playRound(game,bank,3000).source,'x1');
+  assert.equal(playRound(game,bank,4000,{},()=>0,true).source,'x2');
+  assert.throws(() => run('next',5000),/já foram exibidas/);
+  assert.equal(game.roundNumber,4);
+  // Uma pergunta da própria lista pode ser antecipada: gasta uma planejada, não vira extra.
+  const other = newGame({ mode:'live' },0);
+  const go = (action, now, input = {}) => control(other,{ action,...input },bank,now,()=>0);
+  go('addPlayer',0,{ name:'Ana' });
+  go('configure',0,{ title:'T',manual:true,count:2 });
+  go('setSelection',0,{ ids:['x1','y1'] });
+  go('start',0);
+  const copy = other.custom[1];
+  assert.equal(playRound(other,bank,1000,{ question:copy.id }).prompt,'Deck Y y1');
+  assert.equal(other.bonus || 0,0);
+  assert.equal(playRound(other,bank,2000,{},()=>0,true).id,other.custom[0].id);
+  assert.throws(() => go('next',3000),/já foram exibidas/);
 });

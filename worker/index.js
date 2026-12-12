@@ -1,5 +1,13 @@
 import { ASSETS } from './assets.generated.js';
 import biblical from './decks/perguntas-biblicas.json' with { type: 'json' };
+import igreja from './decks/a-igreja-primitiva.json' with { type: 'json' };
+import versiculo from './decks/complete-o-versiculo.json' with { type: 'json' };
+import geografia from './decks/geografia-biblica.json' with { type: 'json' };
+import juizes from './decks/juizes-reis-e-profetas.json' with { type: 'json' };
+import mulheres from './decks/mulheres-da-biblia.json' with { type: 'json' };
+import objetos from './decks/objetos-e-simbolos.json' with { type: 'json' };
+import profecias from './decks/profecias-e-apocalipse.json' with { type: 'json' };
+import quemDisse from './decks/quem-disse-isso.json' with { type: 'json' };
 import {
   RuleError, requireRule, textValue, nameKey, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
   resetPlayer, answer, snapshot,
@@ -194,7 +202,18 @@ function randomInt(length) {
 
 // Decks que já vêm com o jogo. Cada um é carregado uma única vez (registro em meta):
 // se o administrador apagar o deck depois, ele não volta sozinho.
-const SEED_DECKS = [{ id: 'perguntas-biblicas', deck: biblical }];
+const SEED_DECKS = [
+  { id: 'perguntas-biblicas', deck: biblical },
+  // Decks temáticos (ACF), gerados por scripts/import-decks-md.mjs. Ordem do menu: a dos temas.
+  { id: 'quem-disse-isso', deck: quemDisse },
+  { id: 'complete-o-versiculo', deck: versiculo },
+  { id: 'juizes-reis-e-profetas', deck: juizes },
+  { id: 'a-igreja-primitiva', deck: igreja },
+  { id: 'profecias-e-apocalipse', deck: profecias },
+  { id: 'mulheres-da-biblia', deck: mulheres },
+  { id: 'geografia-biblica', deck: geografia },
+  { id: 'objetos-e-simbolos', deck: objetos },
+];
 let seedChecked = false;
 
 async function ensureSeed(db) {
@@ -389,7 +408,7 @@ async function api(request, env, parts) {
         return json({ current: id });
       }
       const source = input.action === 'import' ? (await requireGame(db, input.source)).game : null;
-      const questions = ['start', 'release', 'importDeck', 'setSelection'].includes(input.action) ? await bank(db) : [];
+      const questions = ['start', 'release', 'importDeck', 'setSelection', 'setDeck', 'setDeckShuffle'].includes(input.action) ? await bank(db) : [];
       if (input.action === 'addPlayer') {
         // Jogador digitado na partida entra no cadastro central (ou reaproveita o que já existe, com a foto salva).
         const name = textValue(input.name);
