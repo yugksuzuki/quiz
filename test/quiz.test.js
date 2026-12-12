@@ -7,7 +7,7 @@ import { newGame, control, answer, snapshot, adoptTeams, deckPool, nameKey } fro
 
 // Decks que já vêm com o jogo (worker/decks). Os testes começam sem eles, só com as perguntas do teste.
 const SEED_IDS = ['perguntas-biblicas','quem-disse-isso','complete-o-versiculo','juizes-reis-e-profetas','a-igreja-primitiva','profecias-e-apocalipse','mulheres-da-biblia','geografia-biblica','objetos-e-simbolos'];
-const SEED_COUNTS = { 'perguntas-biblicas':1061,'quem-disse-isso':87,'complete-o-versiculo':100,'juizes-reis-e-profetas':100,'a-igreja-primitiva':100,'profecias-e-apocalipse':100,'mulheres-da-biblia':99,'geografia-biblica':98,'objetos-e-simbolos':100 };
+const SEED_COUNTS = { 'perguntas-biblicas':1061,'quem-disse-isso':87,'complete-o-versiculo':100,'juizes-reis-e-profetas':100,'a-igreja-primitiva':99,'profecias-e-apocalipse':100,'mulheres-da-biblia':99,'geografia-biblica':98,'objetos-e-simbolos':100 };
 let worker;
 let admin;
 let led;
@@ -310,7 +310,7 @@ test('Decks que vêm com o jogo são carregados uma vez, estão íntegros e pode
     // Integridade dos decks temáticos: 2 a 4 alternativas diferentes, gabarito válido, sem resto de markdown,
     // sem resposta certa em caixa alta e gabarito espalhado pelas letras.
     const themed = data.questions.filter(question => question.deck !== 'perguntas-biblicas');
-    assert.equal(themed.length, 784);
+    assert.equal(themed.length, 783);
     assert.equal(new Set(themed.map(question => question.id)).size, themed.length, 'IDs únicos');
     const letters = [0,0,0,0];
     for (const question of themed) {
@@ -318,6 +318,7 @@ test('Decks que vêm com o jogo são carregados uma vez, estão íntegros e pode
       assert.equal(new Set(question.options.map(option => option.toLowerCase())).size, question.options.length, question.id + ' alternativas repetidas');
       assert.ok(Number.isInteger(question.correct) && question.correct < question.options.length, question.id);
       assert.ok(!question.prompt.includes('*') && !question.options.some(option => option.includes('*')), question.id + ' asterisco');
+      assert.ok(!question.options.some(option => /[()]/.test(option)), question.id + ' parênteses na alternativa');
       assert.ok(!/[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{4,}/.test(question.options[question.correct]), question.id + ' resposta em caixa alta');
       letters[question.correct]++;
     }
@@ -326,7 +327,7 @@ test('Decks que vêm com o jogo são carregados uma vez, estão íntegros e pode
     assert.ok(!removed.decks.some(item => item.id === deck.id));
     assert.ok(!removed.questions.some(question => question.deck === deck.id));
     assert.equal(removed.decks.length, SEED_IDS.length - 1, 'os outros decks ficam');
-    assert.equal(removed.questions.length, 784, 'só o deck excluído sai');
+    assert.equal(removed.questions.length, 783, 'só o deck excluído sai');
   } finally {
     worker = previous;
     await fresh.dispose();

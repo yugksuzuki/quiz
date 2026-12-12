@@ -15,9 +15,16 @@ import { join } from 'node:path';
 const [folder, target = 'worker/decks'] = process.argv.slice(2);
 if (!folder) throw new Error('Uso: node scripts/import-decks-md.mjs <pasta-com-os-md> [pasta-de-saída]');
 
+// Perguntas que o administrador pediu para tirar (por título do deck e número no arquivo).
+const removals = {
+  'A igreja primitiva': [7], // resposta sem sentido ("O coxinho da porta Formosa")
+  'Quem disse isso?': [88], // cortada no fim do arquivo, sem alternativas
+};
 // Títulos com erro de acento nos arquivos originais.
 const fixes = { 'Objetos e simbolos': 'Objetos e símbolos' };
 const slug = text => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// Alternativas sem o trecho entre parênteses: ele só entregava a resposta ("Simão (o mágico)" vira "Simão").
+const noParens = text => text.replace(/\s*\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
 const words = text => text.match(/[\p{L}\p{N}'’-]+/gu) || [];
 const small = new Set(['a', 'as', 'o', 'os', 'e', 'de', 'da', 'das', 'do', 'dos', 'em', 'no', 'na', 'nos', 'nas', 'ao', 'aos', 'com', 'por', 'para', 'que', 'um', 'uma']);
 
@@ -49,7 +56,7 @@ for (const file of files) {
     for (const line of lines) {
       const option = /^\s*([a-d])\)\s*(.+?)\s*$/.exec(line);
       // **negrito** marca a certa; *itálico* (e qualquer asterisco solto) sai de todas, senão a certa se destacaria.
-      if (option) options.push({ raw: option[2], right: /^\*\*.+\*\*$/.test(option[2]), text: option[2].replace(/^\*\*|\*\*$/g, '').replace(/^\*+|\*+$/g, '').trim() });
+      if (option) options.push({ raw: option[2], right: /^\*\*.+\*\*$/.test(option[2]), text: noParens(option[2].replace(/^\*\*|\*\*$/g, '').replace(/^\*+|\*+$/g, '').trim()) });
       else if (!options.length) prompt.push(line.replace(/^\s*\d+\.\s*/, '').trim());
     }
     items.push({ number, prompt: prompt.join(' ').replace(/\s+/g, ' ').replace(/\*+/g, '').trim(), options });
@@ -97,6 +104,14 @@ function fixCase(answer, siblings) {
   });
 }
 
+// Nomes próprios que o vocabulário do conjunto não reconhece (só aparecem na resposta certa, que vinha em
+// maiúsculas): voltam com inicial maiúscula. "sim" é palavra comum, então só vale na frase inteira.
+const properNouns = new Set(['abede-nego', 'mesaque', 'apoliom', 'ebál', 'festo', 'tito', 'puá', 'síntique', 'zacarias', 'sião', 'tumim', 'gofer']);
+const phrases = { 'deserto de sim': 'Deserto de Sim' };
+const capital = word => word[0].toLocaleUpperCase('pt-BR') + word.slice(1);
+const names = answer => phrases[answer.toLocaleLowerCase('pt-BR')]
+  || answer.replace(/[\p{L}-]+/gu, word => properNouns.has(word) ? word.split('-').map(capital).join('-') : word);
+
 // 3) Monta os decks no formato do jogo e relata.
 const report = [];
 for (const deck of decks) {
@@ -104,13 +119,17 @@ for (const deck of decks) {
   const questions = [];
   const skipped = [];
   for (const item of deck.items) {
+    if ((removals[deck.title] || []).includes(item.number)) {
+      skipped.push(item.number + ' (retirada a pedido)');
+      continue;
+    }
     const right = item.options.filter(option => option.right);
     if (item.options.length < 2 || right.length !== 1) {
       skipped.push(item.number + ' (' + (item.options.length < 2 ? 'sem alternativas, arquivo cortado' : right.length + ' respostas marcadas') + ')');
       continue;
     }
     const siblings = item.options.filter(option => !option.right).map(option => option.text);
-    const answer = fixCase(right[0].text, siblings);
+    const answer = names(fixCase(right[0].text, siblings));
     // Alternativas na ordem do arquivo, sem repetidas (a cópia da certa, ou da errada, sai).
     const seen = new Set();
     const list = [];

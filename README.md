@@ -83,7 +83,7 @@ Vêm com o jogo, e são carregados no banco no primeiro acesso ao admin (se um f
 | QUEM DISSE ISSO? (ACF) | 87 |
 | COMPLETE O VERSÍCULO (ACF) | 100 |
 | JUÍZES, REIS E PROFETAS (ACF) | 100 |
-| A IGREJA PRIMITIVA (ACF) | 100 |
+| A IGREJA PRIMITIVA (ACF) | 99 |
 | PROFECIAS E APOCALIPSE (ACF) | 100 |
 | MULHERES DA BÍBLIA (ACF) | 99 |
 | GEOGRAFIA BÍBLICA (ACF) | 98 |
@@ -95,7 +95,7 @@ Para gerar um deck a partir de um arquivo `.md` no formato `Pergunta / ítens`:
 node scripts/import-deck.mjs perguntas.md worker/decks/nome-do-deck.json "NOME DO DECK"
 ```
 
-Os decks temáticos (ACF) vêm de arquivos no formato `N. Pergunta / a) b) c) d)` com a certa em **negrito**. Para converter uma pasta deles (o conversor tira a caixa alta da resposta certa, embaralha as alternativas com semente fixa, remove alternativas repetidas e pula perguntas cortadas):
+Os decks temáticos (ACF) vêm de arquivos no formato `N. Pergunta / a) b) c) d)` com a certa em **negrito**. Para converter uma pasta deles (o conversor tira a caixa alta da resposta certa, embaralha as alternativas com semente fixa, tira os trechos entre parênteses das alternativas, remove alternativas repetidas e pula perguntas cortadas ou retiradas):
 
 ```sh
 node scripts/import-decks-md.mjs pasta-com-os-md worker/decks
