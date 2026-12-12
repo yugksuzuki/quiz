@@ -578,16 +578,12 @@ test('Visão pública dos jogadores não traz tokens nem dados pessoais e lista 
   assert.equal(view.round.myAnswer,null);
   assert.deepEqual(view.round.eligible,game.players.map(person=>person.id));
   assert.equal(view.round.correct,null);
-  assert.equal(view.sound,undefined);
   assert.equal(view.neutralAt,undefined);
 });
 
-test('Sons do painel valem em qualquer fase e a tela neutra guarda quando foi ligada', () => {
+test('A tela neutra guarda quando foi ligada', () => {
   const game = newGame({ mode:'live' },0);
   const run = (action, now, input = {}) => control(game,{ action,...input },[{ ...q,id:'one' }],now,()=>0);
-  run('sound',10,{ sound:'aplausos' });
-  assert.equal(snapshot(game,'led','',20).sound.name,'aplausos');
-  assert.throws(() => run('sound',10,{ sound:'nada' }),/Som desconhecido/);
   run('addPlayer',0,{ name:'Ana' });
   run('start',0);
   run('neutral',500);
@@ -596,9 +592,6 @@ test('Sons do painel valem em qualquer fase e a tela neutra guarda quando foi li
   run('restore',1100);
   run('neutral',2000);
   assert.equal(snapshot(game,'admin','',2100).neutralAt,2000);
-  const first = game.sound.id;
-  run('sound',2200,{ sound:'buzina' });
-  assert.notEqual(game.sound.id,first);
 });
 
 const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
@@ -831,6 +824,7 @@ test('Sorteio de decks: cada pergunta vem de um deck sorteado entre os escolhido
   const run = (action, now, input = {}, pick = ()=>0) => control(game,{ action,...input },bank,now,pick);
   run('addPlayer',0,{ name:'Ana' });
   run('configure',0,{ title:'T',deck:'x' });
+  run('drawAnimation',0,{ enabled:false });
   run('start',0);
   assert.throws(() => run('setDeckShuffle',1,{ decks:['x'] }),/pelo menos 2/);
   assert.throws(() => run('setDeckShuffle',1,{ decks:['x','nao-existe'] }),/não tem perguntas/);
@@ -886,6 +880,7 @@ test('Escolha manual: pergunta de outro deck entra como extra e a lista planejad
   run('addPlayer',0,{ name:'Ana' });
   run('configure',0,{ title:'T',manual:true,count:2 });
   run('setSelection',0,{ ids:['x1','x2'] });
+  run('drawAnimation',0,{ enabled:false });
   run('start',0);
   assert.throws(() => run('setDeck',1,{ deck:'y' }),/escolha manual/);
   assert.throws(() => run('setDeckShuffle',1,{ decks:['x','y'] }),/escolha manual/);
@@ -911,4 +906,55 @@ test('Escolha manual: pergunta de outro deck entra como extra e a lista planejad
   assert.equal(other.bonus || 0,0);
   assert.equal(playRound(other,bank,2000,{},()=>0,true).id,other.custom[0].id);
   assert.throws(() => go('next',3000),/já foram exibidas/);
+});
+
+test('Sorteio de decks tem animação: a pergunta só começa depois dela e fica escondida do público', () => {
+  const bank = twoDecks();
+  const game = newGame({ mode:'live' },0);
+  const run = (action, now, input = {}, pick = ()=>0) => control(game,{ action,...input },bank,now,pick);
+  run('addPlayer',0,{ name:'Ana' });
+  run('configure',0,{ title:'T',deck:'x' });
+  run('start',0);
+  const names = { x:'DECK X', y:'DECK Y', z:'DECK Z' };
+  // Pergunta comum (sem sorteio de deck): aparece na hora, sem animação.
+  run('release',1000,{ deckNames:names });
+  assert.equal(game.round.start,1000);
+  assert.equal(game.round.draw,undefined);
+  assert.equal(snapshot(game,'led','',1001).round.pending,undefined);
+  run('close',1001); run('reveal',1002); run('next',1003);
+  // Sorteio de decks: animação de 5,2 s, e o tempo de resposta só corre depois dela.
+  run('release',2000,{ decks:['x','y'],deckNames:names },cycling());
+  const { draw, start, deadline } = game.round;
+  assert.equal(draw.kind,'deck');
+  assert.deepEqual(draw.candidates,['DECK X','DECK Y']);
+  assert.ok(['DECK X','DECK Y'].includes(draw.chosen));
+  assert.equal(start,2000 + draw.ms);
+  assert.equal(deadline,start + 20000);
+  for (const role of ['led','public']) {
+    const view = snapshot(game,role,'',2100);
+    assert.equal(view.round.pending,true);
+    assert.equal(view.round.prompt,'');
+    assert.deepEqual(view.round.options,[]);
+    assert.equal(view.round.correct,null);
+    assert.equal(view.round.draw.chosen,draw.chosen);
+  }
+  const ana = game.players[0];
+  assert.equal(snapshot(game,'player',ana.token,2100).round.prompt,'');
+  // O administrador enxerga a pergunta durante o sorteio.
+  assert.ok(snapshot(game,'admin','',2100).round.prompt.startsWith('Deck'));
+  // Ninguém responde antes da animação terminar.
+  assert.throws(() => answer(game,ana.token,{ round:game.round.id,choice:0 },2100),/sorteada/);
+  // Depois dela: a pergunta aparece e o tempo é contado a partir do início.
+  assert.equal(snapshot(game,'led','',start).round.pending,undefined);
+  assert.ok(snapshot(game,'led','',start).round.prompt.startsWith('Deck'));
+  answer(game,ana.token,{ round:game.round.id,choice:0 },start + 1500);
+  assert.equal(game.round.answers[ana.id].elapsed,1500);
+  run('reveal',start + 2001); run('next',start + 2002);
+  // Animação desligada: o mesmo sorteio aparece na hora.
+  assert.throws(() => run('drawAnimation',start + 3000,{ enabled:'sim' }),/Informe/);
+  run('drawAnimation',start + 3000,{ enabled:false });
+  assert.equal(snapshot(game,'admin','',start + 3001).drawAnimation,false);
+  run('release',start + 4000,{ decks:['x','y'],deckNames:names },cycling());
+  assert.equal(game.round.start,start + 4000);
+  assert.equal(game.round.draw,undefined);
 });

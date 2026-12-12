@@ -426,6 +426,11 @@ async function api(request, env, parts) {
       } else if (input.action === 'editPlayer' && input.photo !== undefined) {
         input.photoId = await savePhoto(db, input.photo);
       }
+      if (input.action === 'release') {
+        // Nomes dos decks para a animação de sorteio no telão.
+        const { results } = await db.prepare('SELECT id, name FROM decks').all();
+        input.deckNames = Object.fromEntries(results.map(row => [row.id, row.name]));
+      }
       if (input.action === 'addRegistered') {
         const ids = Array.isArray(input.ids) ? input.ids.map(String).slice(0, 200) : [];
         requireRule(ids.length, 'Selecione pelo menos um jogador do cadastro.', 400);

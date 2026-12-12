@@ -122,6 +122,10 @@ export function deckPool(game, bank) {
 }
 
 // Seleção manual de perguntas: modo Customizado sempre usa a lista da partida; nos demais, quando "manual" está ligado.
+// Duração da animação do sorteio de decks no telão (roleta). Só há animação quando há sorteio de deck;
+// a pergunta comum (sorteada no deck da partida, escolhida ou em ordem) aparece na hora, como sempre.
+export const DRAW_DECK_MS = 5200;
+
 export const usesSelection = game => game.mode === 'custom' || game.manual === true;
 
 // Quantidade de perguntas que a partida deve ter na seleção (Arena: soma das rodadas das etapas).
@@ -294,9 +298,6 @@ function operateSetup(game, action, body, bank = [], randomInt = () => 0) {
   }
 }
 
-// Painel de sons (estilo instant buttons): o admin dispara e o LED toca. Vale em qualquer fase.
-export const SOUNDS = ['aplausos', 'tambores', 'acerto', 'erro', 'suspense', 'tictac', 'vitoria', 'buzina', 'badumtss', 'whoosh', 'tempo', 'atencao'];
-
 const setupActions = ['configure', 'setSelection', 'importDeck', 'addRegistered', 'addTeam', 'renameTeam', 'removeTeam', 'addPlayer', 'editPlayer', 'removePlayer', 'addCustom', 'removeCustom'];
 
 export function control(game, body, bank, now, randomInt) {
@@ -322,15 +323,15 @@ export function control(game, body, bank, now, randomInt) {
     game.shuffleDecks = decks;
     return;
   }
+  if (action === 'drawAnimation') {
+    requireRule(typeof body.enabled === 'boolean', 'Informe se a animação fica ligada.', 400);
+    game.drawAnimation = body.enabled;
+    return;
+  }
   if (action === 'ranking') {
     // Mostrar ou ocultar o ranking ao público: vale em qualquer fase e não mexe em nenhum ponto.
     requireRule(typeof body.visible === 'boolean', 'Informe se o ranking fica visível.', 400);
     game.rankingVisible = body.visible;
-    return;
-  }
-  if (action === 'sound') {
-    requireRule(SOUNDS.includes(body.sound), 'Som desconhecido.', 400);
-    game.sound = { id: crypto.randomUUID(), name: body.sound, at: now };
     return;
   }
   if (setupActions.includes(action)) {
@@ -412,6 +413,8 @@ export function control(game, body, bank, now, randomInt) {
       // pedido agora ou ligado na partida; (3) a próxima da lista escolhida; ou (4) o sorteio no deck da partida.
       let question;
       let extra = false;
+      let drawKind = '';
+      let drawDecks = [];
       if (body.question) {
         const chosen = bank.find(item => item.id === body.question) || game.custom.find(item => item.id === body.question);
         requireRule(chosen, 'Pergunta não encontrada. Atualize a lista e escolha de novo.', 404);
@@ -434,6 +437,8 @@ export function control(game, body, bank, now, randomInt) {
           const pool = pools[randomInt(pools.length)];
           question = pool[randomInt(pool.length)];
           extra = planned;
+          drawKind = 'deck';
+          drawDecks = decks;
         } else if (planned) {
           requireRule(game.roundNumber - (game.bonus || 0) < game.custom.length, 'Todas as perguntas configuradas já foram exibidas.');
           // Seleção manual: sempre a próxima da ordem definida pelo administrador (nada é sorteado nem trocado).
@@ -455,9 +460,17 @@ export function control(game, body, bank, now, randomInt) {
       if (extra) game.bonus = (game.bonus || 0) + 1;
       else if (stage) game.stageRound++;
       if (turn) game.captains[turn.team] = (game.captains[turn.team] || 0) + 1;
+      // Sorteio com animação no telão (deck ou pergunta): a pergunta só começa a valer quando a animação termina,
+      // então ninguém perde tempo de resposta e os aparelhos só mostram a pergunta depois dela.
+      const names = body.deckNames && typeof body.deckNames === 'object' ? body.deckNames : {};
+      const label = id => String(names[id] || id || '').slice(0, 80);
+      const draw = drawKind === 'deck' && game.drawAnimation !== false ? {
+        kind: 'deck', ms: DRAW_DECK_MS, at: now, candidates: drawDecks.map(label), chosen: label(question.deck || ''),
+      } : null;
+      const start = now + (draw ? draw.ms : 0);
       game.round = {
-        id: crypto.randomUUID(), question, start: now, deadline: now + game.duration * 1000, limit: game.duration * 1000,
-        eligible: [...eligible], answers: {}, mode, turnTeam: turn?.team,
+        id: crypto.randomUUID(), question, start, deadline: start + game.duration * 1000, limit: game.duration * 1000,
+        eligible: [...eligible], answers: {}, mode, turnTeam: turn?.team, ...(draw ? { draw } : {}),
       };
       game.phase = 'open';
       game.neutral = false;
@@ -592,6 +605,7 @@ export function answer(game, token, body, now) {
     requireRule(existing.choice === body.choice, 'Você já respondeu.');
     return;
   }
+  requireRule(now >= round.start, 'A pergunta está sendo sorteada. Aguarde um instante.');
   requireRule(phaseAt(game, now) === 'open', 'O tempo para responder acabou.');
   requireRule(Number.isInteger(body.choice) && body.choice >= 0 && body.choice < round.question.options.length, 'Escolha uma alternativa válida.', 400);
   // Tempos registrados em décimos de segundo: dois acertos no mesmo décimo empatam no X1.
@@ -663,13 +677,17 @@ export function snapshot(game, role, token, now) {
   }
   if (role === 'led' || admin) {
     view.neutralAt = game.neutralAt || 0;
-    if (game.sound) view.sound = game.sound;
   }
   const eligible = round && (role === 'led' || admin || open || (me && round.eligible.includes(me.id)));
   if (eligible) {
-    const { prompt, options, correct } = round.question;
+    const { correct } = round.question;
+    // Durante o sorteio, só o admin vê a pergunta: telão e jogadores recebem o sorteio, sem o texto.
+    const pending = now < round.start;
+    const hide = pending && !admin;
+    const { prompt, options } = hide ? { prompt: '', options: [] } : round.question;
     view.round = {
       id: round.id, start: round.start, deadline: round.deadline, prompt, options,
+      ...(pending ? { pending: true } : {}), ...(round.draw ? { draw: round.draw } : {}),
       myAnswer: me ? round.answers[me.id] ?? null : null,
       // Visão pública: quem pode responder (cada aparelho confere se está na lista).
       eligible: open ? round.eligible : undefined,
@@ -689,7 +707,7 @@ export function snapshot(game, role, token, now) {
     duration: game.duration, count: game.count, pair: game.pair, custom: game.custom, used: game.used, deck: game.deck || '',
     manual: usesSelection(game), planned: plannedCount(game),
     // Decks: o da partida (na Arena, o da etapa atual), o sorteio entre decks e as perguntas extras já liberadas.
-    shuffleDecks: game.shuffleDecks || [], bonus: game.bonus || 0,
+    shuffleDecks: game.shuffleDecks || [], bonus: game.bonus || 0, drawAnimation: game.drawAnimation !== false,
   });
   if (admin) view.deck = deckFor(game) || '';
   return view;

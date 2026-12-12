@@ -288,18 +288,6 @@ function rankingCard() {
       : 'O telão e os jogadores não recebem pontos nem classificação. Os pontos continuam sendo calculados e você os vê aqui.') + '</p></section>';
 }
 
-// Painel de sons (estilo instant buttons): cada botão toca no LED em até ~1 segundo.
-const soundButtons = [
-  ['aplausos', 'Aplausos', 'c1'], ['tambores', 'Rufar de tambores', 'c2'], ['suspense', 'Suspense', 'c3'], ['tictac', 'Tic-tac', 'c4'],
-  ['acerto', 'Acertou!', 'c5'], ['erro', 'Errou', 'c6'], ['tempo', 'Tempo!', 'c7'], ['vitoria', 'Vitória', 'c8'],
-  ['buzina', 'Buzina', 'c9'], ['badumtss', 'Ba-dum-tss', 'c10'], ['whoosh', 'Whoosh', 'c11'], ['atencao', 'Atenção', 'c12'],
-];
-function soundBoard() {
-  return '<section class="card stack"><div><h2>Sons no LED</h2><p class="muted small-note">Toca no telão em até 1 segundo. No LED, clique em "Ativar som" uma vez ao abrir a página.</p></div>'
-    + '<div class="soundboard">' + soundButtons.map(([id, label, color]) => '<button type="button" class="instant ' + color + '" data-action="sound" data-value="' + id + '">'
-      + '<span class="instant-cap" aria-hidden="true"></span><span class="instant-label">' + label + '</span></button>').join('') + '</div></section>';
-}
-
 // Miniatura do LED: o mesmo desenho do telão, em escala, com os dados que o admin já recebe (sem consulta extra).
 function previewCard() {
   if (!game || game.phase === 'setup' || tab !== 'live') return '';
@@ -328,14 +316,14 @@ function usageCard() {
 }
 
 function linksCard() {
-  return '<aside class="stack">' + previewCard() + rankingCard() + (game.phase !== 'setup' ? soundBoard() : '') + '<section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
+  return '<aside class="stack">' + previewCard() + rankingCard() + '<section class="card stack"><h2>Acesso à partida</h2><div class="row"><a class="button small" target="_blank" rel="noopener" href="' + address('led',game.id) + '">Abrir LED</a>'
     + '<a class="button small" target="_blank" rel="noopener" href="' + address('jogador',game.id) + '">Abrir jogador</a>' + button('Copiar link dos jogadores', 'copy', 'small') + '</div>'
     + (metadata.current === game.id ? '<span class="pill green">Partida selecionada para acesso direto</span>' : '<p class="muted">Selecione esta partida para quem entra pelo endereço principal.</p>' + button('Selecionar para jogadores', 'select'))
     + (game.baseMode === 'easy' ? '<hr class="rule"><div class="qr-box">' + qr(game.id) + '<b>QR Code da partida</b></div>' : '')
     + '</section>'
     + (tab === 'setup' && game.phase === 'setup' ? '<section class="card stack"><h2>Controle ao vivo</h2><p class="muted">Ao iniciar, a apresentação aparece no LED.</p>'
       + startButton() + '</section>' : '')
-    + (game.phase === 'setup' ? soundBoard() : '') + usageCard() + '</aside>';
+    + usageCard() + '</aside>';
 }
 
 function drawForm() {
@@ -400,6 +388,7 @@ function shuffleBlock(manual, pick = null) {
   const shuffling = game.shuffleDecks.length > 0;
   return '<div class="stack"><strong>Sortear entre decks</strong><p class="muted small-note">Sorteia um dos decks marcados (todos com a mesma chance) e, dentro dele, uma pergunta que ainda não saiu.</p>'
     + '<div class="pick-list deck-pick">' + decks().map(deck => '<label class="pick"><input type="checkbox" name="shuffleDeck" value="' + esc(deck.id) + '"' + (chosen.has(deck.id) ? ' checked' : '') + '><span><strong>' + esc(deck.name) + '</strong><small class="muted">' + deck.count + ' perguntas</small></span></label>').join('') + '</div>'
+    + '<label class="check"><input type="checkbox" name="drawAnim"' + (game.drawAnimation ? ' checked' : '') + '> Mostrar a animação do sorteio no telão (dura 5 segundos; a pergunta só começa depois dela)</label>'
     + '<div class="row">' + (canRelease() ? button('Sortear e liberar agora', 'shuffleNow', 'primary') : '<span class="muted small-note">Para sortear agora, prepare a rodada.</span>')
     + (manual ? '' : shuffling ? button('Desligar o sorteio de decks', 'shuffleOff') : button('Sortear a cada pergunta', 'shuffleOn')) + '</div></div>';
 }
@@ -465,7 +454,8 @@ function liveMain() {
     + (critical.length ? '<div class="critical-zone"><span class="critical-label">Ações sem volta</span><div class="row">' + critical.join('') + '</div></div>' : '') + '</section>'
     + decksCard()
     + (round ? '<section class="card stack"><div class="row between"><span class="font-semibold text-team-a">Rodada ' + game.roundNumber + '</span><span class="pill">'
-      + round.answered + ' / ' + round.total + ' responderam</span></div><h2>' + esc(round.prompt) + '</h2>' + options(round)
+      + (round.pending ? 'Sorteando no telão' : round.answered + ' / ' + round.total + ' responderam') + '</span></div><h2>' + esc(round.prompt) + '</h2>'
+      + (round.pending ? '<p class="muted small-note">O telão está sorteando o deck. Você já vê a pergunta; os jogadores só veem quando a animação termina e o tempo começa.</p>' : '') + options(round)
       + (game.phase === 'open' ? timer(round) : '') + '</section>' : '')
     + (game.ranking.length ? '<section class="card stack"><h2>Placar</h2>' + scoreList(game.ranking) + '</section>' : '')
     + (roster ? '<section class="card stack"><h2>Jogadores</h2><ul class="list">' + roster + '</ul></section>' : '') + '</div>';
@@ -508,18 +498,23 @@ async function load(id = query()) {
 // rodadas, 5 s com a aba em segundo plano. Menos execuções na Vercel sem atrasar o controle.
 function schedulePoll() {
   clearTimeout(poller);
-  const delay = document.hidden ? 5000 : game && is(game.phase, 'open', 'closed', 'draw') ? 1100 : 2500;
+  const delay = document.hidden || game?.phase === 'setup' ? 5000 : game && is(game.phase, 'open', 'closed', 'draw') ? 1100 : 2500;
   poller = setTimeout(() => poll().finally(schedulePoll), delay);
 }
 
 async function poll() {
-  if (polling || busy || !game || game.phase === 'setup') return;
+  if (polling || busy || !game) return;
   polling = true;
   const startingMutation = mutation;
   try {
     const update = await api('admin/' + game.id);
     if (!busy && startingMutation === mutation && stableKey(update) !== stableKey(game)) {
+      // Na preparação a página não se redesenha (não atrapalha quem está digitando), exceto quando a
+      // partida é iniciada em outro lugar (outra aba ou outro administrador): aí vai para o controle ao vivo.
+      if (game.phase === 'setup' && update.phase === 'setup') return;
+      const started = game.phase === 'setup' && update.phase !== 'setup';
       game = update;
+      if (started) tab = 'live';
       if (tab === 'live') render();
     }
   } catch (error) {
@@ -707,20 +702,6 @@ async function confirmAction(action, value) {
   return ask({ title, body, confirm, danger });
 }
 
-// Som: envia direto, sem travar o resto do painel (dá para apertar vários seguidos).
-let soundAt = 0;
-async function playSound(target, value) {
-  if (Date.now() - soundAt < 350) return;
-  soundAt = Date.now();
-  target.classList.add('is-pressed');
-  setTimeout(() => target.classList.remove('is-pressed'), 300);
-  try {
-    await api('admin/' + game.id, { action:'sound', sound:value });
-  } catch (error) {
-    inform(error.message, true);
-  }
-}
-
 async function handleClick(event) {
   const target = event.target.closest('[data-action]');
   if (!target || busy) return;
@@ -845,10 +826,6 @@ async function handleClick(event) {
     }
     return;
   }
-  if (action === 'sound') {
-    playSound(target, value);
-    return;
-  }
   if (!await confirmAction(action, value)) return;
   let name;
   if (action === 'renameTeam') {
@@ -899,6 +876,9 @@ export function startAdmin(renderLed) {
       releaseDeck = event.target.value;
       selectedQuestion = '';
       render();
+    }
+    if (event.target.name === 'drawAnim') {
+      send('drawAnimation', { enabled:event.target.checked }).then(() => render());
     }
     if (event.target.name === 'deckNow') deckNowSel = event.target.value;
     if (event.target.name === 'shuffleDeck') shuffleSel = new Set([...app.querySelectorAll('[name=shuffleDeck]:checked')].map(box => box.value));

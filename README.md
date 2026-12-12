@@ -69,7 +69,7 @@ Em qualquer modo, no Controle ao vivo, o administrador pode a qualquer momento:
 
 - **Trocar de deck** ("Usar este deck"): as próximas perguntas saem do novo deck (ou de todos). Na Arena, vale para a etapa atual. Não muda a pergunta que já está aberta.
 - **Trazer uma pergunta de outro deck**: em "Liberar pergunta", escolha o deck, busque e libere uma pergunta específica. Ela não repete nesta partida. Na escolha manual, entra como extra e a lista planejada continua inteira.
-- **Sortear entre decks**: marque os decks e use "Sortear e liberar agora" (uma vez) ou "Sortear a cada pergunta" (fica ligado até desligar). O deck é sorteado com a mesma chance para cada um e, dentro dele, uma pergunta que ainda não saiu.
+- **Sortear entre decks**: marque os decks e use "Sortear e liberar agora" (uma vez) ou "Sortear a cada pergunta" (fica ligado até desligar). O deck é sorteado com a mesma chance para cada um e, dentro dele, uma pergunta que ainda não saiu. O telão mostra uma roleta de decks (5 segundos) e a pergunta só aparece, e o tempo de resposta só começa, depois dela; os celulares mostram "Sorteando a pergunta…". Dá para desligar a animação na caixa "Mostrar a animação do sorteio no telão". A pergunta comum (deck fixo, escolhida ou em ordem) continua aparecendo na hora.
 
 ## Decks de perguntas
 

@@ -119,7 +119,7 @@ function setupLed() {
   if (document.getElementById('arena')) return;
   document.body.classList.add('led-page');
   if (!lite) loadBackground();
-  app.innerHTML = topbar(performanceControl() + soundControl() + '<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
+  app.innerHTML = topbar(performanceControl() + '<button type="button" class="small" data-full>Tela cheia</button><button type="button" class="small" data-logout>Sair</button>')
     + '<main class="led-wrap"><div class="arena" id="arena" aria-label="Transmissão do quiz">' + ledBackground
     + '<canvas class="fx-canvas" aria-hidden="true"></canvas><div id="stage" class="stage-frame"></div>'
     // Vídeo de abertura da tela neutra: fica sempre na página (já baixado) e só aparece quando chamado.
@@ -161,37 +161,6 @@ function syncOpening() {
   video.play().catch(() => video.classList.remove('on'));
 }
 
-// Som do LED: o navegador só libera áudio depois de um clique na página. "Ativar som" faz esse clique.
-let audio;
-let soundOn = false;
-let lastSound = null;
-function soundControl() {
-  return '<button type="button" class="small sound-toggle' + (soundOn ? ' is-on' : '') + '" data-sound-toggle aria-pressed="' + soundOn + '">'
-    + (soundOn ? 'Som ligado' : 'Ativar som') + '</button>';
-}
-async function toggleSound() {
-  soundOn = !soundOn;
-  if (soundOn) {
-    audio ??= new (window.AudioContext || window.webkitAudioContext)();
-    await audio.resume().catch(() => {});
-    const fx = await loadFx();
-    fx?.playSound(audio, 'acerto');
-  }
-  for (const node of document.querySelectorAll('[data-sound-toggle]')) node.outerHTML = soundControl();
-  inform(soundOn ? 'Som ligado: os botões do painel tocam aqui.' : 'Som desligado.');
-}
-// Toca o som pedido pelo admin (uma vez; ao abrir a página não repete o último som antigo).
-function syncSound() {
-  const sound = view?.sound;
-  if (lastSound === null) {
-    lastSound = sound?.id ?? '';
-    return;
-  }
-  if (!sound || sound.id === lastSound) return;
-  lastSound = sound.id;
-  if (!soundOn || !audio || view.serverTime - sound.at > 4000) return;
-  loadFx().then(fx => fx?.playSound(audio, sound.name));
-}
 
 // Equipes em cena: as duas equipes com jogadores ou, no X1, as equipes dos sorteados.
 function stageTeams(game) {
@@ -446,12 +415,36 @@ function teamStage(game, teams) {
     + side(teams[1], 'b', 1) + '</section>';
 }
 
+// Sorteio de decks no telão: roleta que gira pelos decks candidatos e para no sorteado. A pergunta só
+// aparece quando o servidor libera (a animação dura DRAW_DECK_MS e o tempo de resposta começa depois).
+// O estado parado (sem animação, ou depois dela) já mostra o deck sorteado no centro da roleta.
+function drawScene(game) {
+  const { draw } = game.round;
+  const elapsed = Math.max(0, (game.serverTime ?? Date.now()) - draw.at);
+  // Sequência fixa por sorteio (mesma ordem se a tela redesenhar): [antes, SORTEADO, depois, ...giros].
+  let seed = Math.floor(draw.at / 1000) % 2147483647 || 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const others = draw.candidates.filter(name => name !== draw.chosen);
+  const pool = others.length ? others : draw.candidates;
+  const rows = [pool[Math.floor(random() * pool.length)] ?? draw.chosen, draw.chosen];
+  while (rows.length < 24) {
+    const name = draw.candidates[Math.floor(random() * draw.candidates.length)] ?? draw.chosen;
+    if (name !== rows[rows.length - 1]) rows.push(name);
+  }
+  return '<section class="scene single deck-draw font-sans' + (elapsed >= draw.ms - 600 ? ' is-done' : '') + '" data-ms="' + draw.ms + '" data-elapsed="' + Math.round(elapsed) + '">'
+    + '<div class="draw-head">' + logo() + '<span>Sorteio de decks</span></div>'
+    + '<div class="draw-stage"><div class="draw-window"><ul class="draw-track">' + rows.map(name => '<li><span>' + esc(name) + '</span></li>').join('') + '</ul></div>'
+    + '<div class="draw-frame" aria-hidden="true"></div></div>'
+    + '<p class="draw-caption" role="status"><span class="draw-sorting">Sorteando o deck…</span><span class="draw-result">Deck sorteado</span></p></section>';
+}
+
 function ledContent(game) {
   // Tela neutra e espera: o último quadro do vídeo de abertura (a logo), com um brilho que pulsa devagar.
   const still = '<section class="scene single neutral-scene"><img class="neutral-still" src="/media/abertura-final.webp" alt="Quiz na Área" decoding="async"></section>';
   if (!game) return still;
   const { scene, round } = game;
   if (scene === 'neutral') return still;
+  if (scene === 'question' && round?.pending && round.draw) return drawScene(game);
   const teams = stageTeams(game);
   if (teams && ['intro', 'question', 'result', 'final'].includes(scene) && (scene !== 'question' || round)) return teamStage(game, teams);
   if (scene === 'intro') {
@@ -543,7 +536,7 @@ function loadFx() {
 function renderLed() {
   setupLed();
   const stage = document.getElementById('stage');
-  const key = view ? view.scene + ':' + (view.round?.id || '') : '';
+  const key = view ? view.scene + ':' + (view.round?.id || '') + (view.round?.pending ? ':sorteio' : '') : '';
   const changed = key !== sceneKey;
   // Troca de cena: a cena antiga sai por cima (zoom, desfoque e varredura) enquanto a nova entra.
   let leaving = null;
@@ -557,7 +550,6 @@ function renderLed() {
   stage.innerHTML = ledContent(view);
   updateTimers();
   syncOpening();
-  syncSound();
   if (changed) {
     const before = shownScores;
     sceneKey = key;
@@ -605,6 +597,9 @@ function playerContent(game) {
       : turnPerson ? esc(turnPerson.name) + ' responde pela equipe.' : esc(stage || game.title);
     return '<section class="card wait">' + logo() + (stage ? '<span class="pill">' + esc(stage) + '</span>' : '') + '<h1>' + esc(heading)
       + '</h1><p class="muted">' + detail + '</p></section>' + profile;
+  }
+  if (round.pending) {
+    return '<section class="card wait">' + logo() + '<h1>Sorteando a pergunta…</h1><p class="muted">O deck está sendo sorteado no telão. A pergunta já aparece aqui.</p></section>' + profile;
   }
   const canAnswer = phase === 'open' && !round.myAnswer && !working;
   let feedback = '';
@@ -675,7 +670,8 @@ async function playerView(force) {
   const id = encodeURIComponent(gameId);
   const shared = await api('game/' + id + '/public');
   delete shared.generatedAt;
-  const key = gameId + ':' + shared.phase + ':' + shared.roundNumber + ':' + (shared.round?.id || '') + ':' + shared.scene;
+  // rankingVisible entra na chave: mostrar ou ocultar o ranking atualiza na hora os pontos do próprio jogador.
+  const key = gameId + ':' + shared.phase + ':' + shared.roundNumber + ':' + (shared.round?.id || '') + ':' + shared.scene + ':' + shared.rankingVisible;
   if (token && (force || !mine || key !== mineKey || Date.now() - mineAt > 30000)) {
     mine = await api('game/' + id + '/player', undefined, token);
     mineKey = key;
@@ -685,7 +681,12 @@ async function playerView(force) {
 }
 
 function mergePlayer(shared, own) {
-  const me = own?.id === shared.id ? own.me : null;
+  let me = own?.id === shared.id ? own.me : null;
+  // Ranking oculto: mesmo que o aparelho já tenha recebido os pontos antes, a tela não os mostra.
+  if (me && shared.rankingVisible === false) {
+    me = { ...me };
+    delete me.score;
+  }
   const { round: open, ...rest } = shared;
   const merged = { ...rest, me, serverTime: own?.serverTime, round: null };
   // Na fila de quem responde: a pergunta pública com a resposta deste aparelho.
@@ -815,7 +816,6 @@ function startAudience() {
       profile.disabled = true;
       playerMove('claim', { player:profile.dataset.profile });
     }
-    if (event.target.closest('[data-sound-toggle]')) toggleSound();
     if (event.target.closest('[data-full]')) {
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
