@@ -958,3 +958,49 @@ test('Sorteio de decks tem animação: a pergunta só começa depois dela e fica
   assert.equal(game.round.start,start + 4000);
   assert.equal(game.round.draw,undefined);
 });
+
+test('Banco: editar pergunta (texto, alternativas, gabarito, deck), mover entre decks e renomear deck', async () => {
+  const decksNow = (await adminGet()).decks;
+  const a = (await adminPost('decks',{ name:'Deck Edição A' })).decks.find(deck => deck.name === 'Deck Edição A');
+  const b = (await adminPost('decks',{ name:'Deck Edição B' })).decks.find(deck => deck.name === 'Deck Edição B');
+  assert.equal((await adminGet()).decks.length,decksNow.length + 2);
+  const created = (await adminPost('questions',{ prompt:'Original?',options:['Sim','Não','Talvez'],correct:0,deck:a.id })).questions.find(question => question.prompt === 'Original?');
+  // Editar: mesmo ID, tudo novo, e muda de deck.
+  const edited = await adminPost('questions',{ update:created.id,prompt:'Editada?',options:['Um','Dois','Três','Quatro'],correct:3,deck:b.id });
+  const after = edited.questions.find(question => question.id === created.id);
+  assert.deepEqual([after.prompt,after.options,after.correct,after.deck],['Editada?',['Um','Dois','Três','Quatro'],3,b.id]);
+  assert.equal(edited.questions.filter(question => question.prompt === 'Original?').length,0);
+  assert.equal(edited.decks.find(deck => deck.id === a.id).count,0);
+  assert.equal(edited.decks.find(deck => deck.id === b.id).count,1);
+  // Sem mandar o deck, a pergunta fica onde está; com deck vazio, vai para "sem deck".
+  assert.equal((await adminPost('questions',{ update:created.id,prompt:'Editada de novo?',options:['Um','Dois'],correct:1 })).questions.find(question => question.id === created.id).deck,b.id);
+  assert.equal((await adminPost('questions',{ update:created.id,prompt:'Sem deck?',options:['Um','Dois'],correct:0,deck:'' })).questions.find(question => question.id === created.id).deck,undefined);
+  // Validação no servidor.
+  await call('admin/questions',post({ update:created.id,prompt:'X',options:['Igual','igual'],correct:0 },admin),200);
+  await call('admin/questions',post({ update:created.id,prompt:'X',options:['Igual','Igual'],correct:0 },admin),400);
+  await call('admin/questions',post({ update:created.id,prompt:'X',options:['A','B'],correct:2 },admin),400);
+  await call('admin/questions',post({ update:created.id,prompt:'',options:['A','B'],correct:0 },admin),400);
+  await call('admin/questions',post({ update:created.id,prompt:'X',options:['A','B'],correct:0,deck:'nao-existe' },admin),404);
+  await call('admin/questions',post({ update:'fantasma',prompt:'X',options:['A','B'],correct:0 },admin),404);
+  // Pergunta com texto maior que o limite do cadastro (como nos decks que vêm com o jogo): editar não corta.
+  const db = await worker.getD1Database('DB');
+  const longOption = 'Uma alternativa bem comprida e detalhada, '.repeat(3).trim();
+  await db.prepare('INSERT INTO questions (id, data) VALUES (?, ?)').bind('longa:q1',JSON.stringify({ id:'longa:q1',prompt:'Pergunta longa?',options:[longOption,'Curta'],correct:0 })).run();
+  const kept = (await adminPost('questions',{ update:'longa:q1',prompt:'Pergunta longa editada?',options:[longOption,'Curta demais'],correct:0 })).questions.find(question => question.id === 'longa:q1');
+  assert.equal(kept.options[0],longOption);
+  assert.ok(kept.options[0].length > 95, 'passa do limite de cadastro e não foi cortada');
+  // Uma partida que já copiou a pergunta não muda quando o banco é editado.
+  const { id } = await adminPost('games',{ mode:'live',title:'Cópia' });
+  await op(id,'configure',{ title:'Cópia',manual:true,count:1 });
+  await op(id,'setSelection',{ ids:[created.id] });
+  await adminPost('questions',{ update:created.id,prompt:'Mudou depois da cópia?',options:['Um','Dois'],correct:0 });
+  assert.equal((await adminGet(id)).custom[0].prompt,'X', 'a cópia da partida não muda');
+  // Renomear deck: só o nome muda.
+  const renamed = await adminPost('decks',{ rename:b.id,name:'Deck Edição Novo Nome' });
+  assert.equal(renamed.decks.find(deck => deck.id === b.id).name,'Deck Edição Novo Nome');
+  assert.equal(renamed.decks.length,decksNow.length + 2);
+  await call('admin/decks',post({ rename:b.id,name:'deck edição a' },admin),409);
+  await call('admin/decks',post({ rename:b.id,name:'   ' },admin),400);
+  await call('admin/decks',post({ rename:'fantasma',name:'Qualquer' },admin),404);
+  await adminPost('decks',{ rename:b.id,name:'DECK EDIÇÃO NOVO NOME' });
+});

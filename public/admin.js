@@ -24,6 +24,8 @@ let releaseDeck = '';
 let releaseSearch = '';
 let shuffleSel = null;
 let deckNowSel = null;
+// Banco de perguntas: pergunta em edição.
+let editingQuestion = '';
 
 const query = () => new URLSearchParams(location.search).get('partida') || '';
 const encode = encodeURIComponent;
@@ -35,17 +37,28 @@ function teamOptions(current, blank = 'Sem equipe') {
   return '<option value="">' + blank + '</option>' + game.teams.map(team => '<option value="' + team.id + '"' + (current === team.id ? ' selected' : '') + '>' + esc(team.name) + '</option>').join('');
 }
 
-function questionFields() {
-  return '<div class="fields"><label class="span">Pergunta<input name="prompt" maxlength="180" required></label>'
-    + ['A','B','C','D'].map((letter, index) => '<label>Alternativa ' + letter + (index >= 2 ? ' (opcional)' : '') + '<input name="opt' + index + '" maxlength="95"' + (index < 2 ? ' required' : '') + '></label>').join('')
+// values (ao editar): pergunta, alternativas e gabarito atuais. Os limites de tamanho sobem até o tamanho do que
+// já existe, para editar uma pergunta dos decks que vêm com o jogo nunca cortar o texto.
+function questionFields(values = null) {
+  const promptMax = Math.max(180, values?.prompt.length || 0);
+  const optionMax = Math.max(95, ...(values?.options.map(option => option.length) || [0]));
+  return '<div class="fields"><label class="span">Pergunta<input name="prompt" maxlength="' + promptMax + '" required value="' + esc(values?.prompt) + '"></label>'
+    + ['A','B','C','D'].map((letter, index) => '<label>Alternativa ' + letter + (index >= 2 ? ' (opcional)' : '') + '<input name="opt' + index + '" maxlength="' + optionMax + '"' + (index < 2 ? ' required' : '') + ' value="' + esc(values?.options[index]) + '"></label>').join('')
     + '<label class="span">Alternativa correta<select name="correct" required><option value="">Selecione o gabarito</option>'
-    + ['A','B','C','D'].map((letter,index) => '<option value="' + index + '">' + letter + '</option>').join('') + '</select></label></div>';
+    + ['A','B','C','D'].map((letter,index) => '<option value="' + index + '"' + (values && values.correct === index ? ' selected' : '') + '>' + letter + '</option>').join('') + '</select></label></div>';
 }
 
-function questionList(questions, action) {
-  return questions.length ? '<ul class="list">' + questions.map(question => '<li class="list-item"><div class="seg"><strong>' + esc(question.prompt)
-    + '</strong><span class="muted">Gabarito: ' + esc(question.options[question.correct]) + '</span></div>'
-    + button('Excluir', action, 'small danger', question.id) + '</li>').join('') + '</ul>' : '<p class="muted">Nenhuma pergunta aqui ainda.</p>';
+// Lista do banco: cada pergunta tem Editar e Excluir; a que está em edição vira um formulário no próprio lugar.
+function bankList(questions) {
+  if (!questions.length) return '<p class="muted">Nenhuma pergunta aqui ainda.</p>';
+  return '<ul class="list">' + questions.map(question => question.id === editingQuestion
+    ? '<li class="list-item edit-row"><form class="stack" data-form="editBank"><strong>Editando pergunta</strong>' + questionFields(question)
+      + '<label>Deck<select name="deck">' + deckOptions(question.deck || '', 'Sem deck') + '</select></label>'
+      + '<p class="muted small-note">Mudar o deck move a pergunta. As partidas que já copiaram esta pergunta não mudam.</p>'
+      + '<div class="row">' + button('Salvar pergunta', 'submit', 'primary') + button('Cancelar', 'cancelEditQuestion') + '</div></form></li>'
+    : '<li class="list-item"><div class="seg"><strong>' + esc(question.prompt) + '</strong><span class="muted">Gabarito: ' + esc(question.options[question.correct])
+      + (question.deck ? ' · ' + esc(deckName(question.deck)) : '') + '</span></div>'
+      + button('Editar', 'editQuestion', 'small', question.id) + button('Excluir', 'deleteBank', 'small danger', question.id) + '</li>').join('') + '</ul>';
 }
 
 // Decks: grupos de perguntas do banco. "all" mostra tudo; "none" mostra as perguntas sem deck.
@@ -69,7 +82,7 @@ function bankQuestions() {
 function questionBank() {
   const deckList = decks().map(deck => '<li class="list-item"><div class="seg"><strong>' + esc(deck.name) + '</strong><span class="muted">'
     + deck.count + ' pergunta' + (deck.count === 1 ? '' : 's') + '</span></div>' + button('Ver perguntas', 'showDeck', 'small', deck.id)
-    + button('Excluir deck', 'deleteDeck', 'small danger', deck.id) + '</li>').join('');
+    + button('Renomear', 'renameDeck', 'small', deck.id) + button('Excluir deck', 'deleteDeck', 'small danger', deck.id) + '</li>').join('');
   const filtered = bankQuestions();
   const shown = filtered.slice(0, bankLimit);
   return '<div class="stack"><section class="card stack"><div><h2>Decks de perguntas</h2><p class="muted">Cada deck é um grupo de perguntas. Na configuração da partida você escolhe qual deck usar.</p></div>'
@@ -85,7 +98,7 @@ function questionBank() {
     + decks().map(deck => '<option value="' + esc(deck.id) + '"' + (bankDeck === deck.id ? ' selected' : '') + '>' + esc(deck.name) + '</option>').join('') + '</select></label>'
     + '<label>Buscar<input name="bankSearch" type="search" value="' + esc(bankSearch) + '" placeholder="Parte da pergunta"></label></div>'
     + '<p class="muted" aria-live="polite">' + filtered.length + ' pergunta' + (filtered.length === 1 ? '' : 's') + (filtered.length > shown.length ? ', mostrando ' + shown.length : '') + '</p>'
-    + questionList(shown, 'deleteBank')
+    + bankList(shown)
     + (filtered.length > shown.length ? '<div>' + button('Mostrar mais 40', 'bankMore', 'small') + '</div>' : '') + '</section></div>';
 }
 
@@ -611,6 +624,14 @@ async function handleForm(event) {
       render();
       return;
     }
+    if (action === 'editBank') {
+      const result = await api('admin/questions', { update:editingQuestion, ...inputQuestion(data), deck:input.deck || '' });
+      Object.assign(metadata, { questions:result.questions, decks:result.decks });
+      editingQuestion = '';
+      render();
+      inform('Pergunta atualizada.');
+      return;
+    }
     if (action === 'bank') {
       const result = await api('admin/questions', { ...inputQuestion(data), deck:input.deck || '' });
       Object.assign(metadata, { questions:result.questions, decks:result.decks });
@@ -805,6 +826,12 @@ async function handleClick(event) {
     render();
     return;
   }
+  if (action === 'editQuestion' || action === 'cancelEditQuestion') {
+    editingQuestion = action === 'editQuestion' ? value : '';
+    render();
+    if (editingQuestion) app.querySelector('[data-form=editBank] input[name=prompt]').focus();
+    return;
+  }
   if (action === 'cadastroEdit' || action === 'cadastroCancel') {
     editingCadastro = action === 'cadastroEdit' ? value : '';
     render();
@@ -828,6 +855,10 @@ async function handleClick(event) {
   }
   if (!await confirmAction(action, value)) return;
   let name;
+  if (action === 'renameDeck') {
+    name = prompt('Novo nome do deck', deckName(value))?.trim();
+    if (!name || name === deckName(value)) return;
+  }
   if (action === 'renameTeam') {
     name = prompt('Novo nome da equipe', teamName(game, value))?.trim();
     if (!name) return;
@@ -846,6 +877,9 @@ async function handleClick(event) {
     } else if (action === 'cadastroRemove') {
       Object.assign(metadata, await api('admin/cadastro', { remove:value }));
       if (editingCadastro === value) editingCadastro = '';
+    } else if (action === 'renameDeck') {
+      Object.assign(metadata, await api('admin/decks', { rename:value, name }));
+      inform('Deck renomeado.');
     } else if (action === 'deleteDeck') {
       Object.assign(metadata, await api('admin/decks', { remove:value }));
       if (bankDeck === value) bankDeck = 'all';

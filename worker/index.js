@@ -370,6 +370,15 @@ async function api(request, env, parts) {
         const deckId = String(input.remove);
         await db.prepare("DELETE FROM questions WHERE json_extract(data, '$.deck') = ?").bind(deckId).run();
         await db.prepare('DELETE FROM decks WHERE id = ?').bind(deckId).run();
+      } else if (input.rename) {
+        // Renomear só troca o nome: o ID do deck, as perguntas dele e as partidas não mudam.
+        const deckId = String(input.rename);
+        const name = textValue(input.name, 60);
+        requireRule(name, 'Informe o nome do deck.', 400);
+        const decks = await listDecks(db);
+        requireRule(decks.some(deck => deck.id === deckId), 'Deck não encontrado.', 404);
+        requireRule(!decks.some(deck => deck.id !== deckId && deck.name.toLowerCase() === name.toLowerCase()), 'Já existe um deck com esse nome.');
+        await db.prepare('UPDATE decks SET name = ? WHERE id = ?').bind(name, deckId).run();
       } else {
         const name = textValue(input.name, 60);
         requireRule(name, 'Informe o nome do deck.', 400);
@@ -390,6 +399,18 @@ async function api(request, env, parts) {
       const input = await body(request);
       if (input.remove) {
         await db.prepare('DELETE FROM questions WHERE id = ?').bind(String(input.remove)).run();
+      } else if (input.update) {
+        // Editar: texto, alternativas, gabarito e deck (mudar o deck move a pergunta). O ID não muda; as partidas
+        // que já copiaram a pergunta continuam com a cópia delas.
+        const row = await db.prepare('SELECT data FROM questions WHERE id = ?').bind(String(input.update)).first();
+        requireRule(row, 'Pergunta não encontrada.', 404);
+        const old = JSON.parse(row.data);
+        const question = makeQuestion(input, { prompt: Math.max(180, old.prompt.length), option: Math.max(95, ...old.options.map(option => option.length)) });
+        question.id = old.id;
+        const deck = input.deck === undefined ? old.deck || '' : textValue(input.deck, 64);
+        requireRule(await deckExists(db, deck), 'Deck não encontrado.', 404);
+        if (deck) question.deck = deck;
+        await db.prepare('UPDATE questions SET data = ? WHERE id = ?').bind(JSON.stringify(question), question.id).run();
       } else {
         const question = makeQuestion(input);
         const deck = textValue(input.deck, 64);

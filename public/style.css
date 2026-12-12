@@ -519,3 +519,6 @@ details.more[open] summary { margin-bottom:.75rem; }
 @keyframes draw-blink { 50% { opacity:.4; } }
 .lite .draw-sorting, .arena.mini .draw-sorting { animation:none; }
 .arena.mini .deck-draw { gap:1.2cqw; }
+
+/* ===== Banco: pergunta em edição ===== */
+.list-item.edit-row { display:block; border-color:var(--cyan); background:#0b2233; }

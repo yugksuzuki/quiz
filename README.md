@@ -73,7 +73,7 @@ Em qualquer modo, no Controle ao vivo, o administrador pode a qualquer momento:
 
 ## Decks de perguntas
 
-O banco de perguntas é organizado em decks. Na aba **Banco de perguntas** do admin dá para criar e excluir decks, cadastrar perguntas em um deck e buscar perguntas. Na configuração da partida (Live, Cada um por si e X1) escolha o deck usado; as perguntas são sorteadas dele. No Customizado, use **Adicionar perguntas de um deck**.
+O banco de perguntas é organizado em decks. Na aba **Banco de perguntas** do admin dá para criar, renomear e excluir decks; cadastrar, **editar** (texto, alternativas, gabarito e deck, o que também move a pergunta para outro deck) e excluir perguntas; e buscar e filtrar por deck. Editar uma pergunta do banco não muda as partidas que já copiaram essa pergunta. Na configuração da partida (Live, Cada um por si e X1) escolha o deck usado; as perguntas são sorteadas dele. No Customizado, use **Adicionar perguntas de um deck**.
 
 Vêm com o jogo, e são carregados no banco no primeiro acesso ao admin (se um for excluído, não volta sozinho):
 

@@ -40,9 +40,10 @@ export function nameKey(value) {
   return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-export function makeQuestion(input) {
-  const prompt = textValue(input.prompt, 180);
-  const options = Array.isArray(input.options) ? input.options.map(value => textValue(value, 95)) : [];
+// limits: ao editar, os limites sobem até o tamanho do que já existe (os decks que vêm com o jogo têm textos maiores).
+export function makeQuestion(input, limits = {}) {
+  const prompt = textValue(input.prompt, limits.prompt ?? 180);
+  const options = Array.isArray(input.options) ? input.options.map(value => textValue(value, limits.option ?? 95)) : [];
   const correct = input.correct;
   requireRule(prompt && options.length >= 2 && options.length <= 4 && options.every(Boolean)
     && new Set(options).size === options.length && Number.isInteger(correct)
