@@ -347,7 +347,7 @@ function drawForm() {
     + '<div>' + button('Sortear jogadores', 'submit', 'primary') + '</div></form>';
 }
 
-const canRelease = () => game.baseMode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready');
+const canRelease = () => game.mode === 'duel' ? game.phase === 'draw' : is(game.phase, 'intro', 'ready');
 const unused = question => !game.used.includes(question.id);
 
 // Liberar pergunta: pelo sorteio da partida, a próxima da lista escolhida, ou uma pergunta específica de QUALQUER deck.
