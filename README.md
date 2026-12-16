@@ -59,7 +59,8 @@ O mesmo servidor roda como função da Vercel (`api/index.js`), com o banco no [
 1. Na Vercel, importe este repositório (Add New → Project). O `vercel.json` já define o build (`npm run build:vercel`).
 2. Em Storage (Marketplace), adicione um banco **Turso** e conecte ao projeto. Isso cria `TURSO_DATABASE_URL` e `TURSO_AUTH_TOKEN`.
 3. Em Settings → Environment Variables, crie `QUIZ_ADMIN_PASSWORD`, `QUIZ_LED_PASSWORD` e `QUIZ_SESSION_SECRET` (mínimo de 32 caracteres).
-4. Faça um novo deploy para aplicar as variáveis.
+4. Ainda em Environment Variables, só para **Production**, crie `QUIZ_BANCO_URL` (o endereço `libsql://...` do banco) e `QUIZ_BANCO_CHAVE` (o token dele). A integração pode criar um banco vazio a cada deploy; com estas duas, a produção usa sempre o mesmo. Sem elas, a produção mostra erro em vez de abrir um banco vazio.
+5. Faça um novo deploy para aplicar as variáveis e confira `/api/health`: `database` deve ser `ok` e `fixedDatabase`, `true`.
 
 As telas consultam o servidor a cada segundo, e cada consulta conta como uma execução de função na Vercel. Escolha para o banco Turso a mesma região das funções da Vercel para reduzir o atraso.
 

@@ -14,9 +14,20 @@ function setting(name) {
   return key ? process.env[key] : '';
 }
 
+// Banco fixo da produção. A integração Turso ↔ Vercel pode criar um banco vazio a cada deploy;
+// com estas duas variáveis, a produção usa sempre o mesmo, e sem elas não abre banco nenhum.
+const production = process.env.VERCEL_ENV === 'production';
+const fixedUrl = (process.env.QUIZ_BANCO_URL || '').trim();
+const fixedToken = (process.env.QUIZ_BANCO_CHAVE || '').trim();
+const fixed = Boolean(fixedUrl && fixedToken);
+
 function database() {
   ready ??= (async () => {
-    const url = setting('TURSO_DATABASE_URL') || setting('LIBSQL_URL')
+    if (production && !fixed) {
+      failure = 'missing-fixed';
+      throw new Error('QUIZ_BANCO_URL ou QUIZ_BANCO_CHAVE não configurada na produção.');
+    }
+    const url = fixed ? fixedUrl : setting('TURSO_DATABASE_URL') || setting('LIBSQL_URL')
       || Object.values(process.env).find(value => /^libsql:\/\//.test(value || ''));
     if (!url) {
       failure = 'missing-url';
@@ -24,7 +35,7 @@ function database() {
     }
     failure = 'connection';
     const tokenKey = Object.keys(process.env).find(key => /(TURSO|LIBSQL).*TOKEN/i.test(key) && process.env[key]);
-    const authToken = setting('TURSO_AUTH_TOKEN') || setting('LIBSQL_AUTH_TOKEN') || (tokenKey ? process.env[tokenKey] : '');
+    const authToken = fixed ? fixedToken : setting('TURSO_AUTH_TOKEN') || setting('LIBSQL_AUTH_TOKEN') || (tokenKey ? process.env[tokenKey] : '');
     const client = createClient({ url, authToken: authToken || undefined });
     // Cria as tabelas na primeira execução; as instruções usam IF NOT EXISTS.
     await client.batch(SCHEMA, 'write');
@@ -62,10 +73,12 @@ async function handle(request) {
   const target = originalRequest(request);
   if (new URL(target.url).pathname === '/api/health') {
     // Diagnóstico sem segredos: diz só o que falta configurar.
-    const status = DB ? 'ok' : failure === 'missing-url' ? 'TURSO_DATABASE_URL ausente'
+    const status = DB ? 'ok' : failure === 'missing-fixed' ? 'QUIZ_BANCO_URL ou QUIZ_BANCO_CHAVE ausente'
+      : failure === 'missing-url' ? 'TURSO_DATABASE_URL ausente'
       : /401|403|unauthori[sz]ed|forbidden|token/i.test(detail) ? 'token do Turso recusado' : 'falha ao conectar ao Turso';
     return Response.json({
       database: status,
+      fixedDatabase: fixed,
       admin: Boolean(process.env.QUIZ_ADMIN_PASSWORD), led: Boolean(process.env.QUIZ_LED_PASSWORD),
       sessionSecret: (process.env.QUIZ_SESSION_SECRET || '').length >= 32,
       // Somente nomes de variáveis, nunca os valores.
