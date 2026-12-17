@@ -1,0 +1,98 @@
+# Pipeline do Luau. Fluxo: feature/x -> MR para hml -> (depois) outro MR de feature/x para main.
+# `hml` e `main` são protegidas no GitLab (sem push direto). Este arquivo não decide isso: confira em
+# Configurações > Repositório > Branches protegidas (push: ninguém; merge: Maintainers).
+#
+# Premissas que o Jorge precisa confirmar (marcadas com [INFRA]):
+#   - runner com Docker/Kubernetes executor e acesso à internet para `npm ci`;
+#   - o registry do próprio projeto ($CI_REGISTRY) está habilitado;
+#   - como o repositório gitops recebe a nova imagem (job `gitops`).
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "hml"
+    # feature/* sem MR aberto não roda pipeline (evita rodar duas vezes o mesmo commit).
+
+stages: [guard, test, build, deploy]
+
+default:
+  interruptible: true
+
+variables:
+  NODE_IMAGE: node:22-slim
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+
+# --- guard: protege o fluxo de branches (o bug da FJU: hml e main divergiram) -------------------------
+no-hml-para-main:
+  stage: guard
+  image: alpine:3
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "hml" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+  script:
+    - echo "hml nunca vai para main. Abra um MR da branch feature/... para main."
+    - exit 1
+
+# --- test ------------------------------------------------------------------------------------------
+testes:
+  stage: test
+  image: $NODE_IMAGE
+  cache:
+    key: { files: [package-lock.json] }
+    paths: [.npm/]
+  script:
+    - npm ci --no-audit --no-fund
+    - npm test   # o pretest monta o site e os arquivos gerados antes dos testes
+
+# --- build da imagem (só em hml e main; nunca em MR) -----------------------------------------------
+# buildah roda sem daemon Docker. [INFRA] Se o runner tiver Docker, pode trocar por `docker build`.
+imagem:
+  stage: build
+  image: quay.io/buildah/stable:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "hml"
+  variables:
+    STORAGE_DRIVER: vfs
+    BUILDAH_FORMAT: docker
+  script:
+    - buildah login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+    - buildah build -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_BRANCH-$CI_COMMIT_SHORT_SHA" .
+    - buildah push "$CI_REGISTRY_IMAGE:$CI_COMMIT_BRANCH-$CI_COMMIT_SHORT_SHA"
+    - buildah tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_BRANCH-$CI_COMMIT_SHORT_SHA" "$CI_REGISTRY_IMAGE:$CI_COMMIT_BRANCH"
+    - buildah push "$CI_REGISTRY_IMAGE:$CI_COMMIT_BRANCH"
+
+# --- deploy: atualiza a tag da imagem no repositório gitops; o ArgoCD aplica no cluster -------------
+# [INFRA] Layout do gitops desconhecido: ajuste GITOPS_PATH e o comando `sed`/`kustomize` ao do Jorge.
+# Variáveis do projeto (Configurações > CI/CD > Variáveis, mascaradas e protegidas):
+#   GITOPS_REPO   ex.: gitlab.exemplo.org/infra/gitops.git
+#   GITOPS_TOKEN  token com permissão de escrita só nesse repositório
+.gitops:
+  stage: deploy
+  image: alpine:3
+  interruptible: false
+  resource_group: gitops-$CI_COMMIT_BRANCH   # um deploy por vez por ambiente
+  before_script:
+    - apk add --no-cache git
+  script:
+    - git clone "https://oauth2:${GITOPS_TOKEN}@${GITOPS_REPO}" gitops
+    - cd gitops
+    - |
+      TAG="$CI_COMMIT_BRANCH-$CI_COMMIT_SHORT_SHA"
+      sed -i "s|image: .*/luau:.*|image: $CI_REGISTRY_IMAGE:$TAG|" "$GITOPS_PATH/deployment.yaml"
+    - git config user.name "gitlab-ci" && git config user.email "ci@localhost"
+    - git commit -am "luau ($CI_COMMIT_BRANCH): $CI_COMMIT_SHORT_SHA" || { echo "sem mudança"; exit 0; }
+    - git push origin HEAD:main
+
+gitops-hml:
+  extends: .gitops
+  rules:
+    - if: $CI_COMMIT_BRANCH == "hml"
+  variables: { GITOPS_PATH: luau/hml }
+  environment: { name: hml }
+
+gitops-producao:
+  extends: .gitops
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual   # produção só com um clique de uma pessoa
+  variables: { GITOPS_PATH: luau/producao }
+  environment: { name: producao }

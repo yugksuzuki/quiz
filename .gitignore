@@ -4,3 +4,4 @@ dist/
 worker/assets.generated.js
 vercel/schema.generated.js
 .vercel/
+.npm/
