@@ -31,7 +31,7 @@ const delayed = {
     return client.execute(statement);
   },
 };
-const env = { DB: d1(delayed), QUIZ_ADMIN_PASSWORD: 'adm', QUIZ_LED_PASSWORD: 'led', QUIZ_SESSION_SECRET: '0123456789abcdef0123456789abcdef' };
+const env = { DB: d1(delayed), QUIZ_ADMIN_PASSWORD: 'adm', QUIZ_LED_PASSWORD: 'led', QUIZ_SESSION_SECRET: '0123456789abcdef0123456789abcdef', QUIZ_HOT: process.env.QUIZ_HOT };
 
 const stats = {};
 function record(kind, ms, status) {

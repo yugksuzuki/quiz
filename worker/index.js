@@ -113,13 +113,78 @@ async function body(request, limit = 150_000) {
   }
 }
 
+// Estado quente (QUIZ_HOT=1, SOMENTE com uma réplica do servidor): a partida fica na memória do processo e vai
+// ao banco em segundo plano. Entrada, escolha de perfil e resposta (as ações de milhares de jogadores) não
+// leem nem gravam o banco: mudam o objeto em memória. O banco recebe o estado completo no máximo a cada
+// HOT_FLUSH_MS e logo após cada comando do administrador. Se o processo cair, perde-se no máximo esse intervalo.
+// Com mais de uma réplica cada processo teria a sua cópia: por isso é proibido (use o modo normal, sem QUIZ_HOT).
+const HOT_FLUSH_MS = 1000;
+let hotOn = false;
+const hotGames = new Map();
+
+function hotLoad(db, id) {
+  requireRule(idPattern.test(id), 'Partida não encontrada.', 404);
+  let loading = hotGames.get(id);
+  if (!loading) {
+    loading = db.prepare('SELECT state, revision FROM games WHERE id = ?').bind(id).first().then(row => {
+      requireRule(row, 'Partida não encontrada.', 404);
+      return { id, game: JSON.parse(row.state), revision: row.revision, dirty: false, timer: null, writing: Promise.resolve() };
+    });
+    hotGames.set(id, loading);
+    loading.catch(() => hotGames.delete(id));
+  }
+  return loading;
+}
+
+async function hotSave(db, entry) {
+  clearTimeout(entry.timer);
+  entry.timer = null;
+  entry.writing = entry.writing.then(async () => {
+    if (!entry.dirty) return;
+    entry.dirty = false;
+    try {
+      await db.prepare('UPDATE games SET state = ?, revision = ? WHERE id = ?').bind(JSON.stringify(entry.game), entry.revision, entry.id).run();
+    } catch (error) {
+      entry.dirty = true;
+      console.error('Falha ao gravar a partida:', error.message);
+    }
+  });
+  return entry.writing;
+}
+
+function hotTouch(db, entry) {
+  entry.revision++;
+  entry.dirty = true;
+  entry.timer ??= setTimeout(() => hotSave(db, entry), HOT_FLUSH_MS);
+}
+
+// Grava todas as partidas pendentes (chamado ao encerrar o processo).
+export async function flushHot(db) {
+  for (const loading of [...hotGames.values()]) await hotSave(db, await loading);
+}
+
 async function requireGame(db, id) {
+  if (hotOn) {
+    const entry = await hotLoad(db, id);
+    return { game: entry.game, revision: entry.revision };
+  }
   const row = idPattern.test(id) && await db.prepare('SELECT state, revision FROM games WHERE id = ?').bind(id).first();
   requireRule(row, 'Partida não encontrada.', 404);
   return { game: JSON.parse(row.state), revision: row.revision };
 }
 
 async function updateGame(db, id, change) {
+  if (hotOn) {
+    // Um único processo e um comando por vez (sem await entre ler e gravar): sem disputa de revisão.
+    // Trabalha numa cópia: se o comando falhar no meio, a partida em memória não fica pela metade.
+    const entry = await hotLoad(db, id);
+    const draft = structuredClone(entry.game);
+    const result = change(draft);
+    entry.game = draft;
+    hotTouch(db, entry);
+    await hotSave(db, entry);
+    return { game: draft, result };
+  }
   // Comandos do administrador: lê, altera e grava só se ninguém gravou no meio (revisão).
   // Se houve gravação no meio (ex.: respostas chegando), tenta de novo com espera crescente.
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -139,6 +204,13 @@ const answerPath = playerId => '$.round.answers."' + playerId + '"';
 // Resposta: confere as regras numa cópia (mesmas regras do jogo) e grava só a resposta deste jogador,
 // desde que a rodada seja a mesma, ainda esteja aberta, o prazo não tenha acabado e ele ainda não tenha respondido.
 async function answerAtomic(db, id, token, input, now) {
+  if (hotOn) {
+    const entry = await hotLoad(db, id);
+    const before = entry.game.round?.answers && Object.keys(entry.game.round.answers).length;
+    answer(entry.game, token, input, now);
+    if (Object.keys(entry.game.round.answers).length !== before) hotTouch(db, entry);
+    return snapshot(entry.game, 'player', token, Date.now());
+  }
   const { game } = await requireGame(db, id);
   const draft = structuredClone(game);
   answer(draft, token, input, now);
@@ -165,6 +237,12 @@ async function answerAtomic(db, id, token, input, now) {
 
 // Entrada pelo QR Code (Cada um por si): acrescenta o jogador ao fim da lista num único comando.
 async function joinAtomic(db, id, input) {
+  if (hotOn) {
+    const entry = await hotLoad(db, id);
+    const token = joinEasy(entry.game, input);
+    hotTouch(db, entry);
+    return { token, view: snapshot(entry.game, 'player', token, Date.now()) };
+  }
   const { game } = await requireGame(db, id);
   const draft = structuredClone(game);
   const token = joinEasy(draft, input);
@@ -180,6 +258,12 @@ async function joinAtomic(db, id, input) {
 
 // Escolha do perfil (Live, X1, Customizado): marca o perfil como em uso só se ainda estiver livre.
 async function claimAtomic(db, id, input) {
+  if (hotOn) {
+    const entry = await hotLoad(db, id);
+    const token = claimPlayer(entry.game, input.player);
+    hotTouch(db, entry);
+    return { token, view: snapshot(entry.game, 'player', token, Date.now()) };
+  }
   const { game } = await requireGame(db, id);
   const draft = structuredClone(game);
   const token = claimPlayer(draft, input.player);
@@ -308,6 +392,7 @@ async function savePhoto(db, data) {
 
 async function api(request, env, parts) {
   const db = env.DB;
+  hotOn = env.QUIZ_HOT === '1';
   requireRule(db, 'O armazenamento da partida ainda não está disponível.', 503);
   const method = request.method;
   const now = Date.now();

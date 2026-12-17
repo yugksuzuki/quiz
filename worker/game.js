@@ -569,6 +569,28 @@ export function control(game, body, bank, now, randomInt) {
   }
 }
 
+// Índice token -> posição do jogador, para achar quem está enviando sem varrer a lista (milhares de jogadores).
+// Fica fora do estado da partida (que é gravado como JSON) e é refeito sozinho quando a lista muda.
+const tokenIndex = new WeakMap();
+
+export function playerByToken(game, token) {
+  const { players } = game;
+  let entry = tokenIndex.get(players);
+  if (!entry || entry.count > players.length) entry = reindex(players, 0);
+  else if (entry.count < players.length) { for (let i = entry.count; i < players.length; i++) entry.map.set(players[i].token, i); entry.count = players.length; }
+  const at = entry.map.get(token);
+  if (at === undefined) return undefined;
+  if (players[at]?.token === token) return players[at];
+  // Lista alterada por dentro (remoção, troca de token): refaz uma vez e confere de novo.
+  return players[reindex(players).map.get(token)];
+}
+
+function reindex(players) {
+  const entry = { count: players.length, map: new Map(players.map((person, index) => [person.token, index])) };
+  tokenIndex.set(players, entry);
+  return entry;
+}
+
 export function joinEasy(game, input) {
   const name = textValue(input.name);
   requireRule(game.mode === 'easy' && game.phase !== 'final', 'A entrada por nome está indisponível.');
@@ -593,11 +615,12 @@ export function resetPlayer(game, id) {
   const person = game.players.find(person => person.id === id);
   requireRule(person && game.mode !== 'easy' && game.phase !== 'final', 'Acesso indisponível para este perfil.');
   person.token = crypto.randomUUID();
+  tokenIndex.delete(game.players);
   person.claimed = false;
 }
 
 export function answer(game, token, body, now) {
-  const person = game.players.find(person => person.token === token);
+  const person = playerByToken(game, token);
   requireRule(person, 'Seu acesso de jogador é inválido.', 403);
   const round = game.round;
   requireRule(round && round.id === body.round && round.eligible.includes(person.id), 'A pergunta não está disponível para você.');
@@ -664,7 +687,7 @@ export function snapshot(game, role, token, now) {
   const { id, title, teams, drawn, drawAt, round, roundNumber, rankedBy } = game;
   // mode = regras em vigor agora (na Arena, as da etapa); baseMode = modo escolhido na criação.
   const mode = playMode(game);
-  const me = role === 'player' ? game.players.find(person => person.token === token) : null;
+  const me = role === 'player' ? playerByToken(game, token) : null;
   const admin = role === 'admin';
   // public: a mesma visão para todos os jogadores, sem nada pessoal (pode ficar em cache na CDN).
   const open = role === 'public';

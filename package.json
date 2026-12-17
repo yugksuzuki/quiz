@@ -7,6 +7,7 @@
     "build": "node scripts/build.mjs",
     "build:vercel": "node scripts/build-vercel.mjs",
     "dev": "node scripts/preview.mjs",
+    "pretest": "npm run build && npm run build:vercel",
     "test": "node --test",
     "load-test": "npm run build:vercel && node scripts/carga.mjs"
   },
