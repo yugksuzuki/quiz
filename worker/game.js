@@ -573,7 +573,7 @@ export function joinEasy(game, input) {
   const name = textValue(input.name);
   requireRule(game.mode === 'easy' && game.phase !== 'final', 'A entrada por nome está indisponível.');
   requireRule(name, 'Informe seu nome.', 400);
-  requireRule(game.players.length < 200, 'A partida atingiu o limite de 200 jogadores.');
+  requireRule(game.players.length < PLAYER_LIMIT, 'A partida atingiu o limite de ' + PLAYER_LIMIT + ' jogadores.');
   const entrant = player(name);
   entrant.claimed = true;
   game.players.push(entrant);
@@ -619,15 +619,44 @@ function visiblePlayer(person) {
   return visible;
 }
 
-export function ranking(game) {
+// Quem recebe a lista completa (administrador) e quantos aparecem para o público.
+// Com milhares de jogadores, mandar o ranking inteiro a cada celular não cabe: o público vê o topo
+// e cada jogador vê a própria posição (me.rank).
+export const RANKING_PUBLIC_LIMIT = 50;
+export const PLAYER_LIMIT = 20000;
+
+const better = (a, b) => b.score - a.score || a.name.localeCompare(b.name, 'pt-BR');
+
+// Os `limit` primeiros da ordem de `better`, sem ordenar a lista toda (O(n log limit)).
+function topOf(items, limit) {
+  if (items.length <= limit * 4) return items.sort(better).slice(0, limit);
+  const top = [];
+  for (const item of items) {
+    if (top.length === limit && better(item, top[limit - 1]) >= 0) continue;
+    let at = top.length;
+    while (at > 0 && better(item, top[at - 1]) < 0) at--;
+    top.splice(at, 0, item);
+    if (top.length > limit) top.pop();
+  }
+  return top;
+}
+
+export function ranking(game, limit = Infinity) {
   const items = game.rankedBy === 'players' ? game.players.map(visiblePlayer)
     : game.teams.map(team => ({ ...team, score: game.players.filter(person => person.team === team.id).reduce((sum, person) => sum + person.score, 0) }));
-  items.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'pt-BR'));
+  const sorted = Number.isFinite(limit) ? topOf(items, limit) : items.sort(better);
   let rank = 0;
-  return items.map((item, index) => {
-    if (index === 0 || item.score !== items[index - 1].score) rank = index + 1;
+  return sorted.map((item, index) => {
+    if (index === 0 || item.score !== sorted[index - 1].score) rank = index + 1;
     return { ...item, rank };
   });
+}
+
+// Posição de um jogador no ranking individual: 1 + quantos têm mais pontos (empatados dividem a posição).
+export function rankOf(game, person) {
+  let ahead = 0;
+  for (const other of game.players) if (other.score > person.score) ahead++;
+  return ahead + 1;
 }
 
 export function snapshot(game, role, token, now) {
@@ -642,7 +671,9 @@ export function snapshot(game, role, token, now) {
   const showResult = phase === 'revealed';
   const scene = game.neutral ? 'neutral' : ({ setup: 'neutral', intro: 'intro', draw: 'draw', open: 'question',
     closed: 'question', revealed: 'result', ready: 'standby', final: 'final' })[phase];
-  const showRoster = admin || role === 'led' || ((open || (role === 'player' && !me)) && game.mode !== 'easy');
+  // Partidas grandes (acima do antigo limite de 200): o telão e os celulares não recebem listas de todos os jogadores.
+  const huge = game.mode === 'easy' && !admin && game.players.length > 200;
+  const showRoster = !huge && (admin || role === 'led' || ((open || (role === 'player' && !me)) && game.mode !== 'easy'));
   const roster = (showRoster ? game.players : game.players.filter(person => drawn.includes(person.id))).map(visiblePlayer);
   // Partidas antigas (sem o campo) continuam mostrando o ranking; as novas começam ocultas.
   const rankingVisible = game.rankingVisible !== false;
@@ -653,8 +684,10 @@ export function snapshot(game, role, token, now) {
     id, title, mode, baseMode: game.mode, roundNumber, phase, scene, teams, rankedBy, roster, drawn, drawAt, rankingVisible,
     // Na visão pública (em cache por até 1 s) o horário não serve para acertar o relógio do aparelho.
     me: me ? visiblePlayer(me) : null, ...(open ? { generatedAt: now } : { serverTime: now }),
-    ranking: !concealed && (showResult || phase === 'final') ? ranking(game) : [],
+    ranking: !concealed && (showResult || phase === 'final') ? ranking(game, admin ? Infinity : RANKING_PUBLIC_LIMIT) : [],
   };
+  if (view.me && view.ranking.length && rankedBy === 'players') view.me.rank = rankOf(game, me);
+  if (view.ranking.length && rankedBy === 'players' && game.players.length > RANKING_PUBLIC_LIMIT) view.rankingTotal = game.players.length;
   if (concealed) {
     for (const person of view.roster) delete person.score;
     if (view.me) delete view.me.score;
@@ -694,11 +727,11 @@ export function snapshot(game, role, token, now) {
       eligible: open ? round.eligible : undefined,
       correct: showResult ? correct : null, outcome: showResult ? round.outcome : undefined,
       // Pontos ganhos por jogador nesta rodada (aparecem depois da liberação do resultado).
-      gains: showResult ? (me ? { [me.id]: round.gains?.[me.id] || 0 } : round.gains || {}) : undefined,
+      gains: showResult ? (me ? { [me.id]: round.gains?.[me.id] || 0 } : huge ? {} : round.gains || {}) : undefined,
       total: round.eligible.length, answered: Object.keys(round.answers).length,
       progress: admin ? round.eligible.map(id => ({ id, elapsed: round.answers[id]?.elapsed ?? null })) : undefined,
       // Painel: quem já respondeu (sem revelar a alternativa) e, após a liberação, quem acertou.
-      status: role === 'led' || admin ? round.eligible.map(id => ({
+      status: (role === 'led' && !huge) || admin ? round.eligible.map(id => ({
         id, answered: Object.hasOwn(round.answers, id),
         correct: showResult ? round.answers[id]?.choice === correct : null,
       })) : undefined,

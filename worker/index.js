@@ -9,7 +9,7 @@ import objetos from './decks/objetos-e-simbolos.json' with { type: 'json' };
 import profecias from './decks/profecias-e-apocalipse.json' with { type: 'json' };
 import quemDisse from './decks/quem-disse-isso.json' with { type: 'json' };
 import {
-  RuleError, requireRule, textValue, nameKey, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
+  RuleError, requireRule, textValue, PLAYER_LIMIT, nameKey, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
   resetPlayer, answer, snapshot,
 } from './game.js';
 
@@ -172,8 +172,8 @@ async function joinAtomic(db, id, input) {
   const saved = await db.prepare(
     "UPDATE games SET state = json_insert(state, '$.players[#]', json(?)), revision = revision + 1 WHERE id = ? "
     + "AND json_extract(state, '$.mode') = 'easy' AND json_extract(state, '$.phase') != 'final' "
-    + "AND json_array_length(state, '$.players') < 200",
-  ).bind(JSON.stringify(entrant), id).run();
+    + "AND json_array_length(state, '$.players') < ?",
+  ).bind(JSON.stringify(entrant), id, PLAYER_LIMIT).run();
   requireRule(saved.meta.changes === 1, 'A entrada está indisponível nesta partida.');
   return { token, view: snapshot(draft, 'player', token, Date.now()) };
 }
