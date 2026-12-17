@@ -41,3 +41,26 @@ test('Escala: entrada por nome aceita mais de 200 jogadores até o limite', () =
   assert.equal(game.players.length, 250);
   assert.ok(PLAYER_LIMIT >= 10_000);
 });
+
+import { sharedPlayerView, personalView } from '../worker/game.js';
+
+// A visão compartilhada tem de ser idêntica à visão individual, jogador por jogador.
+for (const visible of [true, false]) {
+  test('Escala: visão compartilhada = visão individual (ranking ' + (visible ? 'visível' : 'oculto') + ')', () => {
+    const game = bigGame(300);
+    game.rankingVisible = visible;
+    const now = Date.now();
+    game.round = { id: 'r1', start: now - 5000, deadline: now + 15000, question: { prompt: 'p', options: ['a', 'b'], correct: 0 },
+      eligible: game.players.slice(0, 290).map(person => person.id), answers: { 'id-3': { choice: 0, elapsed: 1000 } }, gains: { 'id-3': 7 }, mode: 'easy' };
+    for (const phase of ['open', 'revealed', 'final']) {
+      game.phase = phase;
+      const shared = sharedPlayerView(game, now);
+      for (const index of [0, 3, 57, 289, 295, 299]) {
+        const person = game.players[index];
+        const expected = snapshot(game, 'player', person.token, now);
+        const actual = personalView(game, shared, person, now);
+        assert.deepEqual(JSON.parse(JSON.stringify(actual)), JSON.parse(JSON.stringify(expected)), phase + ' jogador ' + index);
+      }
+    }
+  });
+}

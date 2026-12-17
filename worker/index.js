@@ -10,7 +10,7 @@ import profecias from './decks/profecias-e-apocalipse.json' with { type: 'json' 
 import quemDisse from './decks/quem-disse-isso.json' with { type: 'json' };
 import {
   RuleError, requireRule, textValue, PLAYER_LIMIT, nameKey, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
-  resetPlayer, answer, snapshot,
+  resetPlayer, answer, snapshot, playerByToken, sharedPlayerView, personalView,
 } from './game.js';
 
 const security = {
@@ -128,7 +128,7 @@ function hotLoad(db, id) {
   if (!loading) {
     loading = db.prepare('SELECT state, revision FROM games WHERE id = ?').bind(id).first().then(row => {
       requireRule(row, 'Partida não encontrada.', 404);
-      return { id, game: JSON.parse(row.state), revision: row.revision, dirty: false, timer: null, writing: Promise.resolve() };
+      return { id, game: JSON.parse(row.state), revision: row.revision, dirty: false, timer: null, writing: Promise.resolve(), structure: 0, shared: null };
     });
     hotGames.set(id, loading);
     loading.catch(() => hotGames.delete(id));
@@ -158,6 +158,21 @@ function hotTouch(db, entry) {
   entry.timer ??= setTimeout(() => hotSave(db, entry), HOT_FLUSH_MS);
 }
 
+
+// Visão do jogador no modo quente: montada no máximo a cada SHARED_MS por partida e dividida entre todos os celulares.
+const SHARED_MS = 250;
+async function playerView(db, id, token, now) {
+  const entry = await hotLoad(db, id);
+  const person = entry.game.mode === 'easy' && entry.game.players.length > 200 ? playerByToken(entry.game, token) : null;
+  if (!person) return snapshot(entry.game, 'player', token, now);
+  const cache = entry.shared;
+  if (!cache || cache.revision !== entry.structure || now - cache.at >= SHARED_MS || now < cache.at) {
+    const built = sharedPlayerView(entry.game, now);
+    entry.shared = { ...built, at: now, revision: entry.structure };
+  }
+  return personalView(entry.game, entry.shared, person, now);
+}
+
 // Grava todas as partidas pendentes (chamado ao encerrar o processo).
 export async function flushHot(db) {
   for (const loading of [...hotGames.values()]) await hotSave(db, await loading);
@@ -181,6 +196,7 @@ async function updateGame(db, id, change) {
     const draft = structuredClone(entry.game);
     const result = change(draft);
     entry.game = draft;
+    entry.structure++;
     hotTouch(db, entry);
     await hotSave(db, entry);
     return { game: draft, result };
@@ -566,6 +582,7 @@ async function api(request, env, parts) {
     if (method === 'GET') {
       const role = action === 'led' ? 'led' : 'player';
       if (role === 'led') await protect(request, env, 'led');
+      if (hotOn && role === 'player') return json(await playerView(db, id, token, Date.now()));
       return json(snapshot((await requireGame(db, id)).game, role, token, Date.now()));
     }
     if (method === 'POST') {

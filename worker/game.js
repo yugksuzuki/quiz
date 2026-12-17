@@ -682,6 +682,43 @@ export function rankOf(game, person) {
   return ahead + 1;
 }
 
+
+// Visão do jogador compartilhada (Cada um por si com muitos jogadores): a parte igual para todos é montada uma
+// vez e reaproveitada; cada jogador só recebe de volta os seus campos (me, minha resposta, meus pontos).
+// Só vale quando todos os jogadores são elegíveis, como no Cada um por si.
+export function sharedPlayerView(game, now) {
+  const first = game.round?.eligible.length ? game.players.find(person => person.id === game.round.eligible[0]) : game.players[0];
+  if (!first || game.mode !== 'easy') return null;
+  const base = snapshot(game, 'player', first.token, now);
+  base.me = null;
+  if (base.round) { base.round = { ...base.round }; delete base.round.myAnswer; delete base.round.gains; }
+  // Posição de cada pontuação: 1 + quantos jogadores têm mais pontos (empatados dividem a posição).
+  let ranks = null;
+  if (base.ranking.length && base.rankedBy === 'players') {
+    const counts = new Map();
+    for (const person of game.players) counts.set(person.score, (counts.get(person.score) || 0) + 1);
+    ranks = new Map();
+    let ahead = 0;
+    for (const score of [...counts.keys()].sort((a, b) => b - a)) { ranks.set(score, ahead + 1); ahead += counts.get(score); }
+  }
+  return { base, ranks, eligible: game.round ? new Set(game.round.eligible) : null };
+}
+
+export function personalView(game, shared, person, now) {
+  const view = { ...shared.base, serverTime: now };
+  const { token, ...me } = person;
+  if (shared.base.rankingVisible === false) delete me.score;
+  else if (shared.ranks) me.rank = shared.ranks.get(person.score);
+  view.me = me;
+  // Quem entrou depois do sorteio da pergunta não participa dela.
+  if (view.round && !shared.eligible.has(person.id)) delete view.round;
+  if (view.round) {
+    view.round = { ...view.round, myAnswer: game.round?.answers?.[person.id] ?? null };
+    if (view.phase === 'revealed') view.round.gains = { [person.id]: game.round.gains?.[person.id] || 0 };
+  }
+  return view;
+}
+
 export function snapshot(game, role, token, now) {
   const phase = phaseAt(game, now);
   const { id, title, teams, drawn, drawAt, round, roundNumber, rankedBy } = game;
