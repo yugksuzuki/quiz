@@ -8,6 +8,7 @@ import mulheres from './decks/mulheres-da-biblia.json' with { type: 'json' };
 import objetos from './decks/objetos-e-simbolos.json' with { type: 'json' };
 import profecias from './decks/profecias-e-apocalipse.json' with { type: 'json' };
 import quemDisse from './decks/quem-disse-isso.json' with { type: 'json' };
+import lucas from './decks/evangelho-de-lucas.json' with { type: 'json' };
 import {
   RuleError, requireRule, textValue, nameKey, makeQuestion, newGame, adoptTeams, control, joinEasy, claimPlayer,
   resetPlayer, answer, snapshot,
@@ -213,6 +214,7 @@ const SEED_DECKS = [
   { id: 'mulheres-da-biblia', deck: mulheres },
   { id: 'geografia-biblica', deck: geografia },
   { id: 'objetos-e-simbolos', deck: objetos },
+  { id: 'evangelho-de-lucas', deck: lucas },
 ];
 let seedChecked = false;
 

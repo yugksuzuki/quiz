@@ -6,8 +6,8 @@ import { Miniflare } from 'miniflare';
 import { newGame, control, answer, snapshot, adoptTeams, deckPool, nameKey } from '../worker/game.js';
 
 // Decks que já vêm com o jogo (worker/decks). Os testes começam sem eles, só com as perguntas do teste.
-const SEED_IDS = ['perguntas-biblicas','quem-disse-isso','complete-o-versiculo','juizes-reis-e-profetas','a-igreja-primitiva','profecias-e-apocalipse','mulheres-da-biblia','geografia-biblica','objetos-e-simbolos'];
-const SEED_COUNTS = { 'perguntas-biblicas':1061,'quem-disse-isso':87,'complete-o-versiculo':100,'juizes-reis-e-profetas':100,'a-igreja-primitiva':99,'profecias-e-apocalipse':100,'mulheres-da-biblia':99,'geografia-biblica':98,'objetos-e-simbolos':100 };
+const SEED_IDS = ['perguntas-biblicas','quem-disse-isso','complete-o-versiculo','juizes-reis-e-profetas','a-igreja-primitiva','profecias-e-apocalipse','mulheres-da-biblia','geografia-biblica','objetos-e-simbolos','evangelho-de-lucas'];
+const SEED_COUNTS = { 'perguntas-biblicas':1061,'quem-disse-isso':87,'complete-o-versiculo':100,'juizes-reis-e-profetas':100,'a-igreja-primitiva':99,'profecias-e-apocalipse':100,'mulheres-da-biblia':99,'geografia-biblica':98,'objetos-e-simbolos':100,'evangelho-de-lucas':25 };
 let worker;
 let admin;
 let led;
@@ -310,7 +310,7 @@ test('Decks que vêm com o jogo são carregados uma vez, estão íntegros e pode
     // Integridade dos decks temáticos: 2 a 4 alternativas diferentes, gabarito válido, sem resto de markdown,
     // sem resposta certa em caixa alta e gabarito espalhado pelas letras.
     const themed = data.questions.filter(question => question.deck !== 'perguntas-biblicas');
-    assert.equal(themed.length, 783);
+    assert.equal(themed.length, 808);
     assert.equal(new Set(themed.map(question => question.id)).size, themed.length, 'IDs únicos');
     const letters = [0,0,0,0];
     for (const question of themed) {
@@ -327,7 +327,7 @@ test('Decks que vêm com o jogo são carregados uma vez, estão íntegros e pode
     assert.ok(!removed.decks.some(item => item.id === deck.id));
     assert.ok(!removed.questions.some(question => question.deck === deck.id));
     assert.equal(removed.decks.length, SEED_IDS.length - 1, 'os outros decks ficam');
-    assert.equal(removed.questions.length, 783, 'só o deck excluído sai');
+    assert.equal(removed.questions.length, 808, 'só o deck excluído sai');
   } finally {
     worker = previous;
     await fresh.dispose();
